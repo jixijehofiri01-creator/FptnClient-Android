@@ -1,17 +1,15 @@
-.vscode/
-app/gms/release/
-app/src/main/res/raw/blocklist.gz
-app/.classpath
-app/.project
-app/release
-auth/
-#core/
-.idea/
-.project
-.settings/
+# Gradle & Kotlin build caches
+.gradle/
+.kotlin/
+/build/
+app/build/
+.build-outputs/
+.externalNativeBuild/
+.cxx/
+/captures/
+
+# IDE & OS metadata
 *.iml
-.gradle
-/local.properties
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -19,11 +17,33 @@ auth/
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 .DS_Store
-/buildSrc/build
-/build
-/captures
-.externalNativeBuild
-.cxx
+Thumbs.db
 local.properties
-keystore.properties
-/.kotlin/
+
+# AI workspace / local environment artifacts
+.aistudio/
+metadata.json
+public/
+CLAUDE.md
+.cursorrules
+
+# Local secrets, signing keys & build outputs
+.env
+.env.*
+debug.keystore
+debug.keystore.base64
+my-upload-key.jks
+*.keystore
+*.keystore.base64
+*.jks
+*.p12
+*.pem
+*.key
+*.apk
+*.aab
+/SHA256SUMS.txt
+releases/
+
+# Read-only local upstream reference snapshots
+upstream-reference/
+

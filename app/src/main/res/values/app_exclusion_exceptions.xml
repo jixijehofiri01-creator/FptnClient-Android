@@ -1,8 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="app_exclusion_exceptions" translatable="false">
-        <!-- ===== RU ===== -->
+        <!-- Browsers (must NEVER be trapped by vendor prefixes like com.yandex / ru.yandex!) -->
+        <item>com.yandex.browser</item>
+        <item>com.yandex.browser.beta</item>
+        <item>com.yandex.browser.alpha</item>
+        <item>com.yandex.browser.lite</item>
+        <item>com.android.chrome</item>
+        <item>com.chrome.beta</item>
+        <item>com.chrome.dev</item>
+        <item>com.chrome.canary</item>
+        <item>org.mozilla.firefox</item>
+        <item>org.mozilla.firefox_beta</item>
+        <item>org.mozilla.fenix</item>
+        <item>com.opera.browser</item>
+        <item>com.opera.gx</item>
+        <item>com.brave.browser</item>
+        <item>com.vivaldi.browser</item>
+        <item>mark.via.gp</item>
+        <item>mark.via</item>
+        <item>com.microsoft.emmx</item>
+        <item>com.duckduckgo.mobile.android</item>
+        <item>org.torproject.torbrowser</item>
+        <item>com.kiwibrowser.browser</item>
+        <item>com.sec.android.app.sbrowser</item>
+        <item>com.mi.globalbrowser</item>
         <item>com.mycompany.app.soulbrowser</item>
+        <!-- Secondary VPN / Proxy Clients (must NEVER be locked out of VPN chaining) -->
+        <item>org.amnezia.vpn</item>
+        <item>com.wireguard.android</item>
+        <item>com.v2ray.ang</item>
+        <item>moe.nb4a</item>
+        <item>app.hiddify.com</item>
+        <item>io.nekohasekai.sfa</item>
+        <item>com.github.kr328.clash</item>
+        <item>com.github.metacubex.clash.meta</item>
+        <item>de.blinkt.openvpn</item>
+        <item>org.outline.android.client</item>
+        <item>com.cloudflare.onedotonedotonedotone</item>
+        <item>com.adguard.vpn</item>
+        <item>net.mullvad.mullvadvpn</item>
+        <item>ch.protonvpn.android</item>
+        <!-- Telegram & Official Exceptions -->
+        <item>org.telegram</item>
+        <item>tw.nekomimi</item>
+        <item>com.exteragram</item>
+        <item>app.nicegram</item>
+        <item>com.radolyn.ayugram</item>
         <item>com.perm.kate_new_6</item>
         <item>io.github</item>
         <item>ru.radioplayer</item>

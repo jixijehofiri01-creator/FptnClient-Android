@@ -1,442 +1,239 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_version">Version 1.0.0 </string>
     <string name="app_name" translatable="false">FPTN VPN</string>
+    <string name="qs_hotspot_tile_label">VPN Hotspot</string>
 
-    <string name="select_server">Select server</string>
-    <string name="connection_time">Connection Time</string>
-    <string name="state_disconnect">Disconnected</string>
+    <!-- Bottom Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_share">Share</string>
 
-    <string name="login_button">Login</string>
-    <string name="paste_button">Paste</string>
-    <string name="clear_button">Clear</string>
-    <string name="logout_button">Logout</string>
-    <string name="update_token_button">Update token</string>
+    <!-- Connection States -->
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_switching_server">Switching server…</string>
+    <string name="status_reconnecting">Reconnecting…</string>
+    <string name="status_connected">Protected</string>
+    <string name="status_disconnecting">Disconnecting…</string>
+    <string name="status_error">Connection error</string>
 
-    <string name="menu_home">Home</string>
-    <string name="menu_settings">Settings</string>
-    <string name="menu_share">Share</string>
+    <!-- Pull-to-Connect Track -->
+    <string name="swipe_to_connect">Tap or slide to connect</string>
+    <string name="swipe_release_now">Release to connect</string>
+    <string name="swipe_release_to_disconnect">Release to disconnect</string>
+    <string name="swipe_connected_hint">Tap or slide left</string>
+    <string name="swipe_connecting_cancel">Connecting… Tap to cancel</string>
+    <string name="swipe_disconnecting">Stopping tunnel…</string>
+    <string name="swipe_switching_server">Switching to %1$s…</string>
+    <string name="swipe_reconnecting_progress">Reconnecting (%1$d/%2$d)…</string>
 
-    <string name="your_servers">Your VPN servers</string>
+    <!-- Home Screen -->
+    <string name="home_no_tokens_title">No tokens added</string>
+    <string name="home_no_tokens_subtitle">Add an FPTN access token to get started.</string>
+    <string name="home_add_token_action">Add token</string>
+    <string name="home_server_auto">Auto (lowest ping)</string>
+    <string name="home_server_selector_label">Server</string>
+    <string name="home_server_tap_to_switch">Tap to switch server</string>
+    <string name="home_select_server_placeholder">Select server</string>
+    <string name="home_select_server_cd">Select server</string>
+    <string name="home_ping_refresh">Refresh ping</string>
+    <string name="home_speed_download">Download</string>
+    <string name="home_speed_upload">Upload</string>
+    <string name="home_session_time">Session</string>
+    <string name="home_route_mode_vpn" translatable="false">VpnService</string>
+    <string name="home_route_mode_root" translatable="false">Root</string>
+    <string name="home_select_server_title">Select server</string>
+    <string name="home_censored_server_tag">Restricted</string>
+    <string name="home_error_auto_heal">Try other SNI</string>
+    <string name="home_error_logs">Logs</string>
+    <string name="home_error_dismiss">Dismiss</string>
+    <string name="home_perm_banner_title">Permissions needed</string>
+    <string name="home_perm_banner_desc">For stable background VPN, enable: %1$s.</string>
+    <string name="home_perm_notifications">Notifications</string>
+    <string name="home_perm_battery">Unrestricted battery</string>
+    <string name="home_perm_vpn">VPN profile</string>
+    <string name="home_perm_all">All permissions</string>
+    <string name="home_perm_reason_notifications">notifications</string>
+    <string name="home_perm_reason_battery">unrestricted background activity</string>
+    <string name="home_perm_reason_vpn">system VPN profile</string>
 
-    <string name="reconnect_on_change_ip_settings_title">Reconnect on change IP?</string>
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_vpn_active_banner">VPN is active. Changes are saved and applied smoothly to the tunnel.</string>
+    <string name="settings_section_connection">Connection and bypass</string>
+    <string name="settings_section_network">Network, DNS and routing</string>
+    <string name="settings_section_stability">Stability and appearance</string>
+    <string name="settings_section_system">System and diagnostics</string>
+    <string name="settings_tokens_title">Tokens and servers</string>
+    <string name="settings_tokens_subtitle">Profiles and server list</string>
+    <string name="settings_presets_title">Network presets</string>
+    <string name="settings_presets_count">%1$d presets</string>
+    <string name="settings_presets_auto_suffix">Auto Wi-Fi/Mobile</string>
+    <string name="settings_overrides_title">Manual overrides</string>
+    <string name="settings_overrides_active">Locked manually: %1$d • Reset to auto</string>
+    <string name="settings_overrides_auto">All parameters managed automatically</string>
+    <string name="settings_bypass_title">Bypass and SNI</string>
+    <string name="settings_dns_title">DNS and Custom DNS</string>
+    <string name="settings_dns_auto">Auto (FPTN server)</string>
+    <string name="settings_dns_adguard">AdGuard DoH (Ad block)</string>
+    <string name="settings_tunneling_title">Routing and apps</string>
+    <string name="settings_domains_count">%1$d domains</string>
+    <string name="settings_root_title">Root mode</string>
+    <string name="settings_root_subtitle">Kernel TUN, TTL, DNS &amp; VPN chaining</string>
+    <string name="settings_root_active_subtitle">Active • Interface fptn0</string>
+    <string name="settings_restore_root_title">Check Root access</string>
+    <string name="settings_restore_root_subtitle">Tap after granting su in Magisk or KernelSU</string>
+    <string name="settings_additional_title">Additional</string>
+    <string name="settings_watchdog_on_summary">Stability %1$ds/%2$ds • Ping %3$ds</string>
+    <string name="settings_watchdog_off_summary">Stability off • Ping %1$ds</string>
+    <string name="settings_appearance_title">Appearance and haptics</string>
+    <string name="settings_appearance_haptics_on">Haptics</string>
+    <string name="settings_appearance_haptics_off">No haptics</string>
+    <string name="settings_appearance_wave_on">Wave shader</string>
+    <string name="settings_appearance_wave_off">No wave</string>
+    <string name="settings_permissions_title">Permissions</string>
+    <string name="settings_permissions_subtitle">VPN, notifications, battery and Root</string>
+    <string name="settings_logs_title">Logs and diagnostics</string>
+    <string name="settings_logs_subtitle">Tunnel, routing and Root events</string>
+    <string name="settings_backup_title">Backup</string>
+    <string name="settings_backup_subtitle">Export and import settings or tokens</string>
+    <string name="settings_updates_title">Updates (v%1$s)</string>
+    <string name="settings_updates_idle_subtitle">Check GitHub Releases for new versions</string>
+    <string name="settings_updates_checking_subtitle">Checking GitHub Releases…</string>
+    <string name="settings_updates_up_to_date_subtitle">You are on the latest version</string>
+    <string name="settings_updates_available_subtitle">New version v%1$s available - tap to download</string>
+    <string name="settings_updates_no_releases_subtitle">No releases published on GitHub yet</string>
+    <string name="settings_updates_error_subtitle">Could not check updates - tap to retry</string>
+    <string name="settings_updates_dialog_title">Update available: v%1$s</string>
+    <string name="settings_updates_dialog_current">Installed: v%1$s → Latest: v%2$s</string>
+    <string name="settings_updates_download_abi">Download APK (%1$s)</string>
+    <string name="settings_updates_open_releases">Open GitHub Releases</string>
+    <string name="settings_updates_banner_title">FPTN VPN v%1$s is available</string>
+    <string name="settings_updates_banner_subtitle">Tap to view release notes and download APK on GitHub</string>
+    <string name="settings_sponsors_title">Original FPTN credits</string>
+    <string name="settings_sponsors_count">Upstream protocol &amp; %1$d contributors</string>
+    <string name="settings_sponsors_refresh_cd">Refresh upstream FPTN info</string>
+    <string name="settings_sponsors_release">Upstream release: %1$s</string>
+    <string name="settings_exit_title">Exit</string>
+    <string name="settings_exit_subtitle">Stop tunnel, clean routes and close app</string>
+    <string name="settings_exit_dialog_title">Exit FPTN VPN?</string>
+    <string name="settings_exit_dialog_message">The tunnel will stop, the TUN interface will close, and all active routing and Root rules will be cleared.</string>
+    <string name="settings_exit_confirm">Exit</string>
+    <string name="settings_locked_cd">Locked while VPN is active</string>
 
-    <string name="settings_token_info_html">
-        <![CDATA[
-        The list of available servers is encrypted in the token.
-        <br/>
-        To update the server list, enter a new token.
-        <br/>
-        The token works like a password: once updated, it will no longer be valid on any devices where it was previously used.
-        <br/><br/>
-        Get a new token from <a href="https://t.me/fptn_bot">@fptn_bot</a> with the <b><font color="#03DAC5">/token</font></b> command.
-        ]]>
-    </string>
+    <!-- Token Manager -->
+    <string name="tokens_bot_card_title">Get a free access token</string>
+    <string name="tokens_bot_card_subtitle">Open the official FPTN Telegram bot (@fptn_bot), generate a free token, and paste it below.</string>
+    <string name="tokens_bot_open_button">Open @fptn_bot</string>
+    <string name="tokens_bot_copy_cd">Copy @fptn_bot link</string>
+    <string name="tokens_bot_copied_toast">Link copied: %1$s</string>
+    <string name="home_get_token_bot_action">Get token in @fptn_bot</string>
+    <string name="tokens_add_card_title">Add token profile</string>
+    <string name="tokens_paste_button">Paste</string>
+    <string name="tokens_save_button">Save token</string>
+    <string name="tokens_saving_button">Saving…</string>
+    <string name="tokens_cancel_button">Cancel</string>
+    <string name="tokens_name_label">Profile name</string>
+    <string name="tokens_name_placeholder">Official FPTN or My VPS</string>
+    <string name="tokens_raw_label">FPTN access token</string>
+    <string name="tokens_raw_placeholder">Paste access token…</string>
+    <string name="tokens_raw_support">Paste an access token from the official bot or your own server.</string>
+    <string name="tokens_saved_profiles_header">Saved profiles (%1$d)</string>
+    <string name="tokens_empty_title">No profiles yet</string>
+    <string name="tokens_empty_subtitle">Add one or more tokens. Their servers will appear with the [Profile] prefix.</string>
+    <string name="tokens_rename_dialog_title">Rename profile</string>
+    <string name="tokens_save_short">Save</string>
+    <string name="tokens_delete_dialog_title">Delete profile “%1$s”?</string>
+    <string name="tokens_delete_dialog_message">All %1$d associated servers will be removed from the list.</string>
+    <string name="tokens_delete_confirm">Delete</string>
+    <string name="tokens_profile_meta">%1$s • %2$d servers • %3$s</string>
+    <string name="tokens_delete_cd">Delete token profile</string>
+    <string name="tokens_reorder_hint">Hold and drag a card to change profile order</string>
+    <string name="tokens_drag_handle_cd">Drag to reorder</string>
+    <string name="tokens_rename_cd">Rename token profile</string>
 
-    <string name="share_title">Share via</string>
-    <string name="share_message">FPTN is a non-commercial VPN, a volunteer project for bypassing censorship.
-https://play.google.com/store/apps/details?id=org.fptn.vpn
-    </string>
-    <string name="info_message_html">
-        <![CDATA[
-        FPTN is a fully custom-built VPN technology — developed from scratch, including the core protocol, server implementation, and cross-platform clients. It is a non-commercial, open-source project developed by volunteers and designed to bypass censorship.
-        <br/>
-        <br/>
-        Our <a href="https://storage.googleapis.com/fptn.org/index.html">website</a>
-        <br/>
-        Our Telegram group: <a href="https://t.me/fptn_project">@fptn_project</a>
-        <br/>
-        App on <a href="https://play.google.com/store/apps/details?id=org.fptn.vpn">Google Play Market</a>
-        <br/>
-        You can support us on <a href="https://boosty.to/fptn/donate">Boosty</a>
-        ]]>
-    </string>
+    <!-- Share Screen -->
+    <string name="share_title">Share FPTN VPN</string>
+    <string name="share_fork_badge">Material 3 client for FPTN</string>
+    <string name="share_fork_notice">FPTN VPN is an Android client built on top of the open-source FPTN protocol and native core. Below you will find this project on GitHub along with the official FPTN links.</string>
+    <string name="share_license_notice">Open Source License: GNU GPL-3.0</string>
+    <string name="share_subtitle">Android VPN client for the open-source FPTN protocol</string>
+    <string name="share_fork_github_repo">FPTN VPN on GitHub</string>
+    <string name="share_fork_releases">Releases &amp; APK downloads</string>
+    <string name="share_official_site">Original FPTN website (fptn.org)</string>
+    <string name="share_github_repo">Original FPTN on GitHub</string>
+    <string name="share_telegram_bot">Get access token in @fptn_bot</string>
+    <string name="share_copy_link">Copy link</string>
+    <string name="share_system_share">Share</string>
+    <string name="share_qr_caption">Scan QR code to open FPTN VPN on GitHub</string>
+    <string name="share_link_copied">Link copied: %1$s</string>
+    <string name="share_system_message">FPTN VPN - Material 3 Android client for FPTN: %1$s</string>
 
-    <string name="connecting">FptnVPN is connecting...</string>
-    <string name="connected">FptnVPN is connected</string>
-    <string name="disconnected">FptnVPN is disconnected</string>
-    <string name="disconnect_reason_vpn_revoked">Disconnected: another VPN app took over</string>
-    <string name="disconnect_reason_vpn_conflict">Disconnected: VPN conflict detected</string>
-    <string name="disconnect_reason_system_revoked">Disconnected: VPN revoked by system</string>
-    <string name="disconnect_reason_closed_unexpectedly">Disconnected: connection closed unexpectedly</string>
-    <string name="disconnect_reason_unexpected_error">Disconnected: unexpected error</string>
-    <string name="error">Error on connecting occurs!</string>
-    <string name="paste_your_token">Tap to paste token</string>
-    <string name="running">FptnVPN is running</string>
-    <string name="reconnection">FptnVPN is reconnecting...</string>
+    <!-- Logs, Permissions, Backup -->
+    <string name="logs_copied">Logs copied</string>
+    <string name="logs_clear_cd">Clear logs</string>
+    <string name="logs_empty">Log is empty</string>
+    <string name="logs_share_cd">Share diagnostic report</string>
+    <string name="logs_share_chooser">Share FPTN diagnostic log</string>
+    <string name="logs_search_placeholder">Filter by tag, error code, or text</string>
+    <string name="logs_filter_all">All (%1$d)</string>
+    <string name="logs_filter_errors">Errors (%1$d)</string>
+    <string name="logs_filter_warnings">Warnings (%1$d)</string>
+    <string name="logs_filter_debug">Technical (%1$d)</string>
+    <string name="logs_no_matches">No matching log entries</string>
+    <string name="logs_entry_copied">Log entry copied</string>
+    <string name="perm_vpn_title">VPN profile</string>
+    <string name="perm_vpn_granted_msg">VPN permission granted</string>
+    <string name="perm_vpn_denied_msg">VPN permission denied</string>
+    <string name="perm_vpn_needed">Required to start the tunnel</string>
+    <string name="perm_notif_title">Notifications</string>
+    <string name="perm_notif_granted_msg">Notifications allowed</string>
+    <string name="perm_notif_denied_msg">Notifications denied</string>
+    <string name="perm_notif_needed">Shows connection status and speed</string>
+    <string name="perm_battery_title">Background activity</string>
+    <string name="perm_battery_unrestricted">Unrestricted</string>
+    <string name="perm_battery_needed">Disable battery optimization to prevent disconnects</string>
+    <string name="perm_root_title">Root access</string>
+    <string name="perm_root_active">Active — Root mode is available</string>
+    <string name="perm_root_default_hint">Request su permissions (Magisk, KernelSU, APatch)</string>
+    <string name="perm_root_verified_msg">Root access verified</string>
+    <string name="perm_status_granted">Granted</string>
+    <string name="perm_action_request">Request</string>
+    <string name="perm_action_allow">Allow</string>
+    <string name="perm_action_configured">Configured</string>
+    <string name="perm_action_open">Open</string>
+    <string name="perm_action_verify">Check</string>
+    <string name="backup_saved_msg">Backup saved</string>
+    <string name="backup_tokens_saved_msg">Tokens saved</string>
+    <string name="backup_file_empty_msg">Selected file is empty</string>
+    <string name="backup_write_error">Failed to write file: %1$s</string>
+    <string name="backup_read_error">Failed to read file: %1$s</string>
 
-    <string name="vpn_permission_warning">For running FptnVPN need permissions!</string>
+    <!-- Appearance Preview Chips -->
+    <string name="appearance_preview_matrix">Matrix</string>
+    <string name="appearance_preview_pirate">Pirate (?)</string>
+    <string name="appearance_preview_disconnect">Off</string>
+    <string name="appearance_preview_error">Error</string>
 
-    <string name="cannot_connect_sni_check_active">Cannot connect: SNI search is in progress</string>
-    <string name="cannot_start_sni_check_vpn_active">Cannot start SNI search: VPN is connected</string>
-
-
-    <string name="dialog_logout_title">Confirm Action</string>
-    <string name="dialog_logout_message">Are you sure you want to logout?</string>
-    <string name="yes">Yes</string>
-    <string name="no">No</string>
-
-    <string name="cancel_button">Cancel</string>
-    <string name="save_button">Save</string>
-
-    <string name="server_label">Server:</string>
-
-    <string name="telegram_bot_html">
-        <![CDATA[
-        Use the Telegram-bot <a href="https://t.me/fptn_bot">@fptn_bot</a> to get a token
-        ]]>
-    </string>
-
-    <string name="notification_channel_name">When connected</string>
-    <string name="notification_group_name">Main</string>
-    <string name="errors_notification_group_name">Errors</string>
-    <string name="sni_checker_notification_group_name">SNI checker</string>
-
-    <string name="disconnect_action">Disconnect</string>
-    <string name="reconnect_action">Reconnect</string>
-
-    <string name="token_was_updated">Token was updated!</string>
-    <string name="token_reminder_title">Update your token</string>
-    <string name="token_reminder_message"><![CDATA[Your token has not been updated in a long time.<br/><br/>Get a fresh one from <a href="https://t.me/fptn_bot">@fptn_bot</a> with the <b><font color="#03DAC5">/token</font></b> command, then paste it here.]]></string>
-    <string name="token_reminder_update">Update token</string>
-    <string name="token_reminder_later">Later</string>
-    <string name="token_saving_failed">Invalid link format!</string>
-
-    <string name="connect_failed_help_title">Couldn\'t connect</string>
-    <string name="connect_failed_help_message">Change the bypass blocking method, or get a new token if you haven\'t updated it for more than three days.</string>
-    <string name="connect_failed_help_message_token_stale">Change the bypass blocking method, or get a new token — yours has not been updated for more than three days.</string>
-    <string name="connect_failed_help_get_token">Get token</string>
-    <string name="connect_failed_help_bypass">Change bypass method</string>
-    <string name="connect_failed_help_skip">Skip</string>
-
-    <string name="telegram_bot_link" translatable="false">https://t.me/fptn_bot</string>
-
-    <!--Error codes strings-->
-    <string name="server_list_is_empty">Server list is empty</string>
-    <string name="find_fastest_server_timeout">The time limit to find the fastest server has expired.</string>
-    <string name="all_servers_are_unreachable">All servers are currently unreachable.</string>
-    <string name="connect_to_server_error">Server is unavailable! Please try using a different server.</string>
-    <string name="dns_server_error">Network error: Failed to retrieve DNS information from the server.</string>
-    <string name="vpn_interface_error">Failed to create the VPN interface.</string>
-    <string name="ciphers_error">The list of supported ciphers is empty.</string>
-    <string name="waiting_for_network">Waiting for network...</string>
-    <string name="no_active_internet_connections">Not connected to Internet.</string>
-    <string name="reconnecting_failed">Reconnection Failed.</string>
-
-    <string name="access_token_error">Authentication error! Please make sure you are using the most recently received access token in the application settings.</string>
-
-    <string name="ssl_context_init_failed">SSL context initialization failed!</string>
-
-    <string name="unknown_error">Unknown error occurred! We don\'t know what has happened and it\'s scary.</string>
-    <string name="list_point" translatable="false">•</string>
-
-    <string name="grant">Grant</string>
-    <string name="deny">Deny</string>
-    <string name="zero_time" translatable="false">00:00:00</string>
-    <string name="zero_speed" translatable="false">0.00 Kbps</string>
-    <string name="connecting_to">"Connecting to "</string>
-    <string name="connected_to">"Connected to "</string>
-    <string name="reconnection_to">"Reconnection to "</string>
-    <string name="try_number">"Reconnecting: attempt "</string>
-    <string name="try_number_fallback">"Searching server: attempt "</string>
-    <string name="download_upload_speed_pattern">Download: %s Upload: %s</string>
-    <string name="download_upload_traffic_pattern">Received: %s Sent: %s</string>
-    <string name="refresh_token">Refresh token...</string>
-    <string name="play_market_link" translatable="false">https://play.google.com/store/apps/details?id=org.fptn.vpn</string>
-    <string name="close_button_text">Close</string>
-    <string name="share_via_message">Share via message</string>
-    <string name="sni_text_description">Server Name Indication (SNI) — the website address declared when connecting to a VPN server. Please specify some popular website accessible without a VPN from your country.</string>
-    <string name="your_current_sni">Your current SNI:</string>
-    <string name="default_sni">samsung.com</string>
-    <string name="sni_text_view_hint">New SNI</string>
-    <string name="reset_default_button">Reset to default</string>
-    <string name="access_token_format">Invalid token format! Check the correctness of the input.</string>
-    <string name="warning">Warning</string>
-
-    <string name="battery_optimization_request_dialog_title">Disable battery optimization</string>
-    <string name="battery_optimization_request_dialog_text">For a stable connection, please grant permission to disable battery optimization for this app</string>
-    <string name="background_setup_title">Reliable background operation</string>
-    <string name="background_setup_text">For stable operation, set these up:</string>
-    <string name="background_setup_notifications_title">Enable notifications</string>
-    <string name="background_setup_battery_title">Battery usage</string>
-    <string name="background_setup_battery_desc">Set it to “No restrictions”</string>
-    <string name="background_setup_pin_title">Lock the app in Security</string>
-    <string name="background_setup_pin_desc">Security → Boost → ⚙ → Locked apps</string>
-    <string name="background_setup_done">Continue</string>
-    <string name="background_setup_later">Later</string>
-
-    <string name="required_permissions">Required permissions:</string>
-    <string name="granted_text">GRANTED</string>
-    <string name="denied_text">DENIED</string>
-
-    <string name="show_notification_label">Mandatory notifications</string>
-
-
-    <string name="background_data_request_dialog_title">Background data transfer</string>
-    <string name="background_data_request_dialog_text">For a stable connection, please grant permission to disable data transfer restrictions in background for this app</string>
-    <string name="permission_warning_text">Allow all permissions for stable connection on Settings screen</string>
-
-
-
-    <string name="sponsors_text">Thanks to our sponsors ❤️</string>
-
-
-    <string name="sponsors_usernames" translatable="false">
-         <![CDATA[
-        •&nbsp;&nbsp;Brebor<br/>
-        •&nbsp;&nbsp;Secret_Agent_001<br/>
-        •&nbsp;&nbsp;miklefox<br/>
-        •&nbsp;&nbsp;usrbb<br/>
-        •&nbsp;&nbsp;ragdollmaster<br/>
-        •&nbsp;&nbsp;slimefrozik<br/>
-        •&nbsp;&nbsp;HooLigaN<br/>
-        •&nbsp;&nbsp;Dima<br/>
-        •&nbsp;&nbsp;Kori<br/>
-        •&nbsp;&nbsp;DrowASD<br/>
-        •&nbsp;&nbsp;GΣG 5952<br/>
-        •&nbsp;&nbsp;NikVas<br/>
-        •&nbsp;&nbsp;Сергей<br/>
-        •&nbsp;&nbsp;Frizgy<br/>
-        •&nbsp;&nbsp;Tired Smi1e<br/>
-        •&nbsp;&nbsp;Teya Aster<br/>
-        •&nbsp;&nbsp;loftynite<br/>
-        •&nbsp;&nbsp;vlz78<br/>
-        •&nbsp;&nbsp;Erranted<br/>
-        •&nbsp;&nbsp;Kotishqua<br/>
-        •&nbsp;&nbsp;Neiros<br/>
-        •&nbsp;&nbsp;Кабан из AYAYANII<br/>
-        •&nbsp;&nbsp;Stasyan<br/>
-        •&nbsp;&nbsp;Daptepik<br/>
-        •&nbsp;&nbsp;Cu6ic<br/>
-        •&nbsp;&nbsp;FC<br/>
-        •&nbsp;&nbsp;Temikin<br/>
-        •&nbsp;&nbsp;Azeasy<br/>
-        •&nbsp;&nbsp;NekoDark<br/>
-        •&nbsp;&nbsp;Alin Zoberg<br/>
-        •&nbsp;&nbsp;zsergey<br/>
-        •&nbsp;&nbsp;OlegPaRe<br/>
-        •&nbsp;&nbsp;Norelax<br/>
-        •&nbsp;&nbsp;Alligator<br/>
-        •&nbsp;&nbsp;vblll<br/>
-        •&nbsp;&nbsp;Ayuemin<br/>
-        •&nbsp;&nbsp;Semchuk<br/>
-        •&nbsp;&nbsp;Barzas153<br/>
-        •&nbsp;&nbsp;machinefactor<br/>
-        •&nbsp;&nbsp;mahovmm<br/>
-        •&nbsp;&nbsp;KOTleta<br/>
-        •&nbsp;&nbsp;Arelost<br/>
-        •&nbsp;&nbsp;Хмурый<br/>
-        •&nbsp;&nbsp;弐式炎雷<br/>
-        •&nbsp;&nbsp;☸️Bhagos☸️<br/>
-        •&nbsp;&nbsp;Pavel<br/>
-        •&nbsp;&nbsp;zoomzoom<br/>
-        •&nbsp;&nbsp;Kovalskij<br/>
-        •&nbsp;&nbsp;Yumarictx<br/>
-        •&nbsp;&nbsp;ББ<br/>
-        •&nbsp;&nbsp;huko<br/>
-        •&nbsp;&nbsp;@UNBREAKABLE189<br/>
-        •&nbsp;&nbsp;TheChosenOne<br/>
-        •&nbsp;&nbsp;Noragami9779<br/>
-        •&nbsp;&nbsp;NightFox<br/>
-        •&nbsp;&nbsp;puffffik<br/>
-        •&nbsp;&nbsp;draserg1<br/>
-        •&nbsp;&nbsp;Artem Kushner<br/>
-        •&nbsp;&nbsp;AgNeSYUT<br/>
-        •&nbsp;&nbsp;Blink<br/>
-        •&nbsp;&nbsp;charlie b.<br/>
-        •&nbsp;&nbsp;alex_pol<br/>
-        •&nbsp;&nbsp;Vox<br/>
-        •&nbsp;&nbsp;Rucozhop4ik<br/>
-        •&nbsp;&nbsp;Nigmast<br/>
-        ]]>
-    </string>
-    <string name="experimental_features_label">Additional settings</string>
-    <string name="experimental_features_info">Fine-tune connection behavior with additional settings.</string>
-    <string name="reconnect_on_change">Reconnect on changing:</string>
-    <string name="reconnect_on_change_network_type">of network type</string>
-    <string name="reconnect_on_change_ip_address">of IP address</string>
-
-    <string name="reconnection_on_failure_attempts">Reconnection on failure attempts:</string>
-    <string name="attempts_count">Attempts count:</string>
-    <string name="delay_between_attempts">Delay between:</string>
-
-    <string name="delay_between_attempts_seconds">"%d s"</string>
-    <string name="reconnect_attempts_text">"%d"</string>
-
-    <string name="another_settings">Another settings:</string>
-    <string name="quick_settings_tile_title">Quick toggle in notification shade</string>
-    <string name="quick_settings_tile_description">Adds a VPN connect/disconnect button to the Android quick settings panel (the pull-down shade), so you can turn the VPN on or off without opening the app.</string>
-    <string name="quick_settings_tile_button">Add to quick settings</string>
-    <string name="tile_already_added">Tile already added</string>
-    <string name="tile_added_successfully">Tile added successfully</string>
-    <string name="tile_addition_failed">Tile addition failed!</string>
-
-    <!--todo: translate-->
-    <string name="settings_reset_server_title">Server Selection:</string>
-    <string name="settings_reset_server_on_disconnect">Reset selected server after disconnect</string>
-    <string name="settings_reset_server_on_exception">Reset server only on connection errors</string>
-    <string name="searching_for_server">Searching for server...</string>
-    <string name="custom_dns_title">Custom DNS:</string>
-    <string name="custom_dns_description">Use a custom DNS server.</string>
-    <string name="custom_dns_enable">Enable custom DNS</string>
-    <string name="custom_dns_hint">DNS IPv4 address (e.g. 8.8.8.8)</string>
-    <string name="custom_dns_invalid">Invalid IPv4 address</string>
-    <string name="reset_to_default_button">Reset to default</string>
-    <string name="reset_to_default_success">Advanced settings reset to default</string>
-
-    <string name="ad_block_title">Ad Blocking:</string>
-    <string name="ad_block_description">Blocks ads and trackers at the DNS level for all apps. May require turning off Private DNS (DoH) in system settings — otherwise DNS queries bypass filtering.</string>
-    <string name="ad_block_enable">Block ads and trackers</string>
-
-    <string name="split_tunnel_title">Split Tunneling:</string>
-    <string name="split_tunnel_enable">Enable split tunneling for domains from the list</string>
-    <string name="split_tunnel_enable_link">the list</string>
-
-    <string name="domain_blacklist_title">Domain Blacklist:</string>
-    <string name="domain_blacklist_description">Blocks connections to the listed domains and their subdomains. One domain per line. May require turning off Private DNS (DoH) in system settings — otherwise DNS queries bypass filtering.</string>
-    <string name="domain_blacklist_enable">Block domains from the list</string>
-    <string name="domain_blacklist_enable_link">the list</string>
-    <string name="domain_blacklist_hint">example.com</string>
-
-    <string name="speed_notification_title">Notification:</string>
-    <string name="speed_notification_enable">Connection speed in status bar</string>
-    <string name="traffic_notification_enable">Connection traffic in status bar</string>
-
-    <string name="connect_failed_help_settings_title">Failed connection hints:</string>
-    <string name="connect_failed_help_settings_description">If a connection from scratch fails twice in a row, a dialog offers to change the bypass blocking method or get a new token.</string>
-    <string name="connect_failed_help_enable">Show hints after failed connections</string>
-
-    <string name="home_screen_settings_title">Home screen:</string>
-    <string name="show_traffic_chart_label">Show speed chart</string>
-    <string name="orientation_settings_title">Screen orientation:</string>
-    <string name="allow_landscape_label">Auto-rotate screen</string>
-
-    <string name="kill_switch_title">Kill-switch:</string>
-    <string name="kill_switch_description">If the VPN connection is lost, the internet will not work until you turn the VPN off manually.</string>
-    <string name="kill_switch_enable">Block traffic without VPN</string>
-    <string name="kill_switch_system_hint">Works while the app process is alive: if Android terminates the process, the TUN interface goes down and traffic flows directly. Always-on VPN is enforced by Android itself — enable it in settings together with blocking traffic without VPN.</string>
-    <string name="kill_switch_system_button">Open Android VPN settings</string>
-    <string name="kill_switch_blocked">Kill-switch triggered: traffic is blocked</string>
-
-    <string name="auto_fallback_title">Auto-fallback to available servers:</string>
-    <string name="auto_fallback_enable">Switch server on connection loss</string>
-    <string name="auto_fallback_threshold_label">Attempts before switching server:</string>
-    <string name="auto_fallback_threshold_value">"%d"</string>
-
-    <string name="bypass_methods_title">Bypass blocking methods</string>
-    <string name="bypass_methods_info">Configure bypass blocking methods</string>
-
-    <string name="sni">Domain spoofing (Default)</string>
-    <string name="sni_radio_button_label">Domain spoofing</string>
-    <string name="tls_handshake_obfuscation_radio_button_label">Traffic masking (obfuscation)</string>
-    <string name="sni_reality_radio_button_label">Domain spoofing (SNI + REALITY)</string>
-
-    <string name="sni_reality_radio_button_label_chrome_149">Domain spoofing (Chrome 149)</string>
-    <string name="sni_reality_radio_button_label_chrome_148">Domain spoofing (Chrome 148)</string>
-    <string name="sni_reality_radio_button_label_chrome_147">Domain spoofing (Chrome 147)</string>
-    <string name="sni_reality_radio_button_label_chrome_146">Domain spoofing (Chrome 146)</string>
-    <string name="sni_reality_radio_button_label_chrome_145">Domain spoofing (Chrome 145)</string>
-
-    <string name="sni_reality_radio_button_label_firefox_151">Domain spoofing (Firefox 151)</string>
-    <string name="sni_reality_radio_button_label_firefox_150">Domain spoofing (Firefox 150)</string>
-    <string name="sni_reality_radio_button_label_firefox_149">Domain spoofing (Firefox 149)</string>
-
-    <string name="sni_reality_radio_button_label_yandex_26_4">Domain spoofing (Yandex 26.4)</string>
-    <string name="sni_reality_radio_button_label_yandex_26_3">Domain spoofing (Yandex 26.3)</string>
-    <string name="sni_reality_radio_button_label_yandex_25">Domain spoofing (Yandex 25)</string>
-    <string name="sni_reality_radio_button_label_yandex_24">Domain spoofing (Yandex 24)</string>
-
-    <string name="sni_reality_radio_button_label_safari_26_5">Domain spoofing (Safari 26.5)</string>
-    <string name="sni_reality_radio_button_label_safari_26_4">Domain spoofing (Safari 26.4)</string>
-
-    <string name="sni_reality_radio_button_label_additional_info">Requires a real existing domain (otherwise errors may occur)</string>
-    <string name="connecting_auto">Selecting the best server...</string>
-
-    <string name="settings_per_app_russian_notice"><![CDATA[For security and stable service operation, known spy apps always bypass the VPN and cannot be returned to the tunnel. The full list of <a href="https://github.com/fptn-project/FptnClient-Android/blob/develop/app/src/main/res/values/always_excluded_apps.xml">excluded apps</a> and <a href="https://github.com/fptn-project/FptnClient-Android/blob/develop/app/src/main/res/values/split_tunnel_domains.xml">their domains</a> is available on GitHub.]]></string>
-    <string name="per_app_vpn_mode_title">Per-app VPN mode</string>
-    <string name="per_app_vpn_mode_info">Here you can configure per-app VPN mode: enable vpn for apps (default) or allow/disallow VPN for specific apps.</string>
-    <string name="per_app_vpn_settings_title">Tunneling settings</string>
-    <string name="all_app_mode_radio_button_label">Disabled</string>
-    <string name="all_app_mode_radio_button_label_additional_info">All apps use the VPN</string>
-    <string name="only_allowed_apps_mode_radio_button_label">Only allowed apps</string>
-    <string name="only_allowed_radio_button_label_additional_info">Only the apps in the list use the VPN</string>
-    <string name="disallowed_apps_radio_button_label">All apps use VPN, except selected</string>
-    <string name="disallowed_apps_radio_button_label_additional_info">All apps use VPN, except selected</string>
-    <string name="per_app_vpn_no_apps_selected_title">No apps selected</string>
-    <string name="per_app_vpn_no_apps_selected_message">No apps are selected for tunneling. The VPN will be active but no app traffic will go through the tunnel.\n\nSelect at least one app or choose a different mode.</string>
-    <string name="save_anyway">Save anyway</string>
-
-    <string name="auto_sni_label">Autoselect SNI</string>
-    <string name="sni_features_label">SNI settings</string>
-    <string name="load_sni_from_file">Load SNI</string>
-    <string name="delete_loaded_sni">Delete SNI</string>
-    <string name="auto_select_sni">Start autoselect</string>
-    <string name="loaded_sni_label">Loaded SNI:</string>
-    <string name="select_server_for_autoselect">Select Server for SNI Autoselect</string>
-    <string name="start_sni_checking_button_label">Start SNI checking</string>
-    <string name="stop_sni_checking_button_label">Stop SNI checking</string>
-    <string name="reset_checked_previously_checkbox_label">Reset checked previously?</string>
-    <string name="selected_server">Selected server</string>
-    <string name="checking_current_sni">Cheching SNI:</string>
-    <string name="load_default">Load default</string>
-    <string name="logs">Logs</string>
-    <string name="logs_copied">Logs copied to clipboard</string>
-    <string name="logs_empty">No logs to copy</string>
-    <string name="view_and_copy_application_logs">View application operation logs</string>
-    <string name="send_log_file">Send log file</string>
-    <string name="logs_error_no_directory">No logs directory.</string>
-    <string name="logs_error_no_files">No log files.</string>
-    <string name="logs_error_empty_file">Log file is empty.</string>
-    <string name="logs_error_read_failed">Error reading log: %1$s</string>
-    <string name="clear_logs_button">Clear logs</string>
-    <string name="dialog_clear_logs_title">Clear logs</string>
-    <string name="dialog_clear_logs_message">This will delete all saved log files. Continue?</string>
-    <string name="logs_cleared">Logs cleared</string>
-    <string name="log_level_title">Log level</string>
-    <string name="log_level_verbose">Verbose</string>
-    <string name="log_level_debug">Debug</string>
-    <string name="log_level_info">Info</string>
-    <string name="log_level_warn">Warning</string>
-    <string name="log_level_error">Error</string>
-    <string name="log_level_none">None</string>
-
-    <string name="search_apps_hint">Search apps…</string>
-    <string name="show_system_apps_label">Show system apps</string>
-
-    <string name="sni_found_title">SNI found</string>
-    <string name="sni_found_message">Found working SNI: </string>
-    <string name="sni_not_found_title">SNI not found</string>
-    <string name="sni_not_found_message">No working SNI found for server: </string>
-    <string name="traffic_download">Download</string>
-    <string name="traffic_upload">Upload</string>
-
-    <string name="vpn_switch_title">Another VPN is active</string>
-    <string name="vpn_switch_message">Another VPN is currently running. Do you want to switch to FPTN VPN?</string>
-    <string name="vpn_switch_button">Switch</string>
-
-    <string name="vpn_setup_error_title">VPN Setup Error</string>
-    <string name="vpn_setup_error_message">To connect to FPTN VPN you need to:\n\n- Allow the app to connect to VPN network\n- Disable the \'Always-on VPN\' feature for all other VPN apps in system VPN settings</string>
-    <string name="open_vpn_settings">Open VPN Settings</string>
-
-    <string name="backups_title">Settings backups</string>
-    <string name="backups_info">Save all FPTN settings to a file or restore them from a backup</string>
-    <string name="backup_save_title">Save settings</string>
-    <string name="backup_save_description">Export all settings (bypass methods, SNI, tunneling, per-app VPN, additional settings) to a JSON file. You can save it on this device or share it.</string>
-    <string name="backup_save_button">Save</string>
-    <string name="backup_share_button">Share</string>
-    <string name="backup_restore_title">Restore settings</string>
-    <string name="backup_restore_description">Load settings from a previously saved file. Current settings will be overwritten.</string>
-    <string name="backup_restore_button">Load from file</string>
-    <string name="backup_saved_success">Settings saved to file</string>
-    <string name="backup_save_error">Failed to save settings</string>
-    <string name="feature_not_available">Not available on this device</string>
-    <string name="backup_restore_success">Settings restored</string>
-    <string name="backup_restore_error">Failed to load settings: invalid backup file</string>
-    <string name="backup_restore_confirm_title">Restore settings?</string>
-    <string name="backup_restore_confirm_message">Current settings will be replaced with the settings from the selected file.</string>
-
-    <string name="connection_strategy_title">Connection strategy</string>
-    <string name="connection_strategy_rolling">Rolling tunnel</string>
-    <string name="connection_strategy_dual">Dual rolling tunnel</string>
-    <string name="connection_strategy_triple">Triple rolling tunnel</string>
+    <!-- Common & Notification Channel -->
+    <string name="back_cd">Back</string>
+    <string name="close_cd">Close</string>
+    <string name="copy_cd">Copy</string>
+    <string name="notification_channel_name">FPTN VPN Tunnel</string>
+    <string name="notification_channel_desc">Active VPN connection status and live traffic stats</string>
+    <string name="notification_alert_channel_name">Connection Alerts</string>
+    <string name="notification_alert_channel_desc">Alerts when the VPN server disconnects or fails, with quick reconnect</string>
+    <string name="vpn_notif_switching">Switching server…</string>
+    <string name="vpn_notif_reconnecting">Reconnecting FPTN VPN…</string>
+    <string name="vpn_notif_reconnecting_attempt">Reconnecting (%1$d/%2$d)…</string>
+    <string name="vpn_notif_connecting">Connecting to FPTN VPN…</string>
+    <string name="vpn_notif_auto_connecting">Auto-connecting FPTN VPN…</string>
+    <string name="vpn_notif_tunnel_active">FPTN VPN tunnel active</string>
+    <string name="vpn_notif_action_reconnect">Reconnect</string>
+    <string name="vpn_notif_action_disconnect">Disconnect</string>
+    <string name="vpn_notif_action_auto_server">Auto server</string>
+    <string name="vpn_notif_server_unreachable_title">Server unreachable • %1$s</string>
+    <string name="vpn_notif_server_unreachable_body">Connection dropped (%1$s). Auto-reconnecting - tap to reconnect now or switch server.</string>
+    <string name="vpn_notif_server_disconnected_title">Server disconnected • %1$s</string>
+    <string name="vpn_notif_vpn_disconnected_title">VPN disconnected • %1$s</string>
 </resources>
