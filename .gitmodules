@@ -1,3 +1,0 @@
-[submodule "app/src/main/cpp/libs/fptn"]
-	path = app/src/main/cpp/libs/fptn
-	url = https://github.com/batchar2/fptn.git
