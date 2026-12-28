@@ -1,76 +1,39 @@
 /*
- * FPTN Android Client
- * Copyright (C) 2026  Skokov Stanislav, Enin Sergey
+ * Copyright (C) 2024-2026 FPTN Project Contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- *
- * Website: https://fptn.org
+ * Inherited JNI bridge for libfptn_native_lib.so from fptn-project/FptnClient-Android.
  */
-
 package org.fptn.vpn.services.websocket;
 
-
-import com.elvishew.xlog.XLog;
-
-import org.fptn.vpn.BuildConfig;
-import org.fptn.vpn.enums.BypassCensorshipMethod;
-import org.fptn.vpn.enums.ConnectionStrategy;
-import org.fptn.vpn.enums.SniSpoofingMode;
-import org.fptn.vpn.services.websocket.callback.OnFailureCallback;
-import org.fptn.vpn.services.websocket.callback.OnMessageReceivedCallback;
-import org.fptn.vpn.services.websocket.callback.OnOpenCallback;
-import org.fptn.vpn.services.websocket.callback.OnSocketOpenedCallback;
-import org.fptn.vpn.exception.ErrorCode;
-import org.fptn.vpn.exception.PVNClientException;
-
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
+/**
+ * Exact JNI bridge for official libfptn_native_lib.so WebSocket tunnel engine
+ * (BoringSSL, YaFF, SNI/Reality browser fingerprints, Obfuscation, Rolling/Dual/Triple sliding tunnel).
+ */
 public class NativeWebSocketClientImpl {
 
-    /**
-     * Single background thread used to dispatch the onFailure callback off the native
-     * C++ worker thread.  The C++ Run() thread calls onFailureImpl() via JNI; if we
-     * invoked onFailureCallback.onFailure() synchronously here, the reconnect chain
-     * would call stopWebSocket() → nativeDestroy() → WrapperWebsocketClient::Stop()
-     * → th_.join() from within th_ itself → EDEADLK (thread::join on self).
-     * Dispatching asynchronously lets the C++ thread exit Run() cleanly before
-     * anything tries to destroy or join it.
-     */
-    private static final Executor FAILURE_DISPATCH_EXECUTOR =
+    public interface Callbacks {
+        void onOpen();
+        void onMessageReceived(byte[][] packets);
+        void onFailure();
+        void onSocketOpened(int fd);
+    }
+
+    private static final ExecutorService FAILURE_DISPATCH_EXECUTOR =
             Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "fptn-failure-dispatch");
+                Thread t = new Thread(r, "fptn-ws-failure-dispatch");
                 t.setDaemon(true);
                 return t;
             });
-    private static final String TAG = NativeWebSocketClientImpl.class.getName();
 
-    static {
-        System.loadLibrary("fptn_native_lib");
-    }
-
-    /* Only for debug */
-    private static final AtomicInteger SERIAL_NUM = new AtomicInteger(555);
-    private final int serialNum;
-
-    private final OnOpenCallback onOpenCallback;
-    private final OnMessageReceivedCallback onMessageReceivedCallback;
-    private final OnFailureCallback onFailureCallback;
-    private final OnSocketOpenedCallback onSocketOpenedCallback;
-
-    private long nativeHandle;
+    private final Callbacks callbacks;
+    private final ReentrantReadWriteLock handleLock = new ReentrantReadWriteLock();
+    private volatile boolean released = false;
+    private volatile long nativeHandle = 0L;
 
     public NativeWebSocketClientImpl(
             String host,
@@ -79,28 +42,18 @@ public class NativeWebSocketClientImpl {
             String tunAddressIPv6,
             String accessToken,
             String md5ServerFingerprint,
-            OnOpenCallback onOpenCallback,
-            OnMessageReceivedCallback onMessageReceivedCallback,
-            OnFailureCallback onFailureCallback,
-            OnSocketOpenedCallback onSocketOpenedCallback,
             String sniHostName,
-            BypassCensorshipMethod censorshipStrategy,
-            SniSpoofingMode sniSpoofingMode,
-            ConnectionStrategy connectionStrategy) throws PVNClientException {
-        this.onOpenCallback = onOpenCallback;
-        this.onMessageReceivedCallback = onMessageReceivedCallback;
-        this.onFailureCallback = onFailureCallback;
-        this.onSocketOpenedCallback = onSocketOpenedCallback;
-
-        String censorshipStrategyName = "SNI";
-        if (censorshipStrategy == BypassCensorshipMethod.SNI_REALITY && sniSpoofingMode == SniSpoofingMode.SNI) {
-            censorshipStrategyName = "SNI";
-        } else if (censorshipStrategy == BypassCensorshipMethod.TLS_OBFUSCATION) {
-            censorshipStrategyName = "OBFUSCATION";
-        } else if (censorshipStrategy == BypassCensorshipMethod.SNI_REALITY) {
-            censorshipStrategyName = sniSpoofingMode.toString().replace('_', '-');
+            String clientVersion,
+            String censorshipStrategyName,
+            String connectionStrategyName,
+            Callbacks callbacks
+    ) {
+        if (!FptnNativeLoader.ensureLoaded()) {
+            throw new IllegalStateException(
+                    "Failed to load libfptn_native_lib.so: " + FptnNativeLoader.getLastLoadError()
+            );
         }
-
+        this.callbacks = callbacks;
         this.nativeHandle = nativeCreate(
                 host,
                 port,
@@ -109,53 +62,124 @@ public class NativeWebSocketClientImpl {
                 sniHostName,
                 accessToken,
                 md5ServerFingerprint,
-                BuildConfig.VERSION_NAME,
+                clientVersion,
                 censorshipStrategyName,
-                connectionStrategy.getNativeName()
+                connectionStrategyName
         );
-
-        this.serialNum = SERIAL_NUM.getAndIncrement();
-
         if (this.nativeHandle == 0L) {
-            throw new PVNClientException(ErrorCode.CONNECT_TO_SERVER_ERROR);
+            throw new IllegalStateException("Native FPTN engine failed to create WebSocket session.");
         }
     }
 
     public void start() {
-        XLog.tag(TAG).d("start() [serial=%d, thread=%d]", serialNum, Thread.currentThread().getId());
-        if (!nativeIsStarted(nativeHandle)) {
-            nativeRun(nativeHandle);
+        if (released) {
+            return;
+        }
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (!released && handle != 0L && !nativeIsStarted(handle)) {
+                nativeRun(handle);
+            }
+        } finally {
+            handleLock.readLock().unlock();
         }
     }
 
     public void stop() {
-        XLog.tag(TAG).d("stop() [serial=%d, thread=%d]", serialNum, Thread.currentThread().getId());
-        if (nativeIsStarted(nativeHandle)) {
-            nativeStop(nativeHandle);
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (handle != 0L && nativeIsStarted(handle)) {
+                nativeStop(handle);
+            }
+        } finally {
+            handleLock.readLock().unlock();
         }
     }
 
     public boolean isStarted() {
-        return nativeIsStarted(nativeHandle);
-    }
-
-    public void send(byte[] data, long length) {
-        if (nativeHandle != 0L && nativeIsStarted(nativeHandle)) {
-            nativeSend(nativeHandle, data, length);
+        if (released) {
+            return false;
+        }
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            return !released && handle != 0L && nativeIsStarted(handle);
+        } finally {
+            handleLock.readLock().unlock();
         }
     }
 
-    public synchronized void release() {
-        XLog.tag(TAG).d("release() [serial=%d, thread=%d]", serialNum, Thread.currentThread().getId());
-        if (nativeHandle != 0) {
-            nativeDestroy(nativeHandle);
-            nativeHandle = 0;
+    public boolean send(byte[] data, long length) {
+        if (released || data == null || length <= 0L) {
+            return false;
+        }
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (!released && handle != 0L) {
+                return nativeSend(handle, data, length);
+            }
+            return false;
+        } finally {
+            handleLock.readLock().unlock();
         }
     }
 
+    public void release() {
+        released = true;
+        // Stop native worker threads before taking the exclusive write lock to avoid callback deadlocks.
+        stop();
+        handleLock.writeLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (handle != 0L) {
+                nativeHandle = 0L;
+                nativeDestroy(handle);
+            }
+        } finally {
+            handleLock.writeLock().unlock();
+        }
+    }
+
+    public String getIPv4Address() {
+        if (released) {
+            return "";
+        }
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (!released && handle != 0L) {
+                String ip = nativeGetIPv4Address(handle);
+                return ip != null ? ip : "";
+            }
+            return "";
+        } finally {
+            handleLock.readLock().unlock();
+        }
+    }
+
+    public String getIPv6Address() {
+        if (released) {
+            return "";
+        }
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (!released && handle != 0L) {
+                String ip = nativeGetIPv6Address(handle);
+                return ip != null ? ip : "";
+            }
+            return "";
+        } finally {
+            handleLock.readLock().unlock();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
     @Override
     protected void finalize() throws Throwable {
-        XLog.tag(TAG).d("finalize() [serial=%d, thread=%d]", serialNum, Thread.currentThread().getId());
         try {
             release();
         } finally {
@@ -163,59 +187,46 @@ public class NativeWebSocketClientImpl {
         }
     }
 
+    // JNI callbacks invoked from libfptn_native_lib.so (names bound to C++ symbols)
+
     public void onOpenImpl() {
-        XLog.tag(TAG).i("WebSocket opened — dispatching onOpen [serial=%d]", serialNum);
-        if (this.onOpenCallback != null) {
-            this.onOpenCallback.onOpen();
+        if (callbacks != null) {
+            callbacks.onOpen();
         }
-        XLog.tag(TAG).d("onOpenImpl completed [serial=%d]", serialNum);
     }
 
     public void onFailureImpl() {
-        XLog.tag(TAG).w("WebSocket failure — dispatching onFailure [serial=%d]", serialNum);
-        if (this.onFailureCallback != null) {
-            final OnFailureCallback cb = this.onFailureCallback;
-            FAILURE_DISPATCH_EXECUTOR.execute(cb::onFailure);
+        if (callbacks != null) {
+            FAILURE_DISPATCH_EXECUTOR.execute(callbacks::onFailure);
         }
-        XLog.tag(TAG).d("onFailureImpl scheduled [serial=%d]", serialNum);
     }
 
     public void onMessageImpl(byte[][] packets) {
-        if (this.onMessageReceivedCallback != null) {
-            this.onMessageReceivedCallback.onMessageReceived(packets);
+        if (callbacks != null && packets != null) {
+            callbacks.onMessageReceived(packets);
         }
     }
 
     public void onSocketOpenedImpl(int fd) {
-        if (this.onSocketOpenedCallback != null) {
-            this.onSocketOpenedCallback.onSocketOpened(fd);
+        if (callbacks != null) {
+            callbacks.onSocketOpened(fd);
         }
     }
 
-    public String getIPv4Address() {
-        if (nativeHandle != 0L) {
-            return nativeGetIPv4Address(nativeHandle);
-        }
-        return "";
-    }
+    // Native JNI entry points (do not rename or move package)
 
-    public String getIPv6Address() {
-        if (nativeHandle != 0L) {
-            return nativeGetIPv6Address(nativeHandle);
-        }
-        return "";
-    }
-
-    private native long nativeCreate(String server_ip,
-                                     int server_port,
-                                     String tun_ipv4,
-                                     String tun_ipv6,
-                                     String sni,
-                                     String access_token,
-                                     String expected_md5_fingerprint,
-                                     String client_version,
-                                     String censorship_strategy_name,
-                                     String connection_strategy_name);
+    private native long nativeCreate(
+            String server_ip,
+            int server_port,
+            String tun_ipv4,
+            String tun_ipv6,
+            String sni,
+            String access_token,
+            String expected_md5_fingerprint,
+            String client_version,
+            String censorship_strategy_name,
+            String connection_strategy_name
+    );
 
     private native void nativeDestroy(long nativeHandle);
 

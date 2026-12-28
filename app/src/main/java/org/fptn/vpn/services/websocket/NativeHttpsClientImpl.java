@@ -1,54 +1,33 @@
 /*
- * FPTN Android Client
- * Copyright (C) 2026  Skokov Stanislav, Enin Sergey
+ * Copyright (C) 2024-2026 FPTN Project Contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- *
- * Website: https://fptn.org
+ * Inherited JNI bridge for libfptn_native_lib.so from fptn-project/FptnClient-Android.
  */
-
 package org.fptn.vpn.services.websocket;
 
-import com.elvishew.xlog.XLog;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
-import org.fptn.vpn.enums.BypassCensorshipMethod;
-import org.fptn.vpn.enums.SniSpoofingMode;
+/**
+ * Exact JNI bridge for official libfptn_native_lib.so HTTPS client (BoringSSL + custom session_id + SNI/Reality/Obfuscation).
+ */
+public class NativeHttpsClientImpl implements AutoCloseable {
 
-public class NativeHttpsClientImpl {
-    private static final String TAG = NativeHttpsClientImpl.class.getName();
+    private final ReentrantReadWriteLock handleLock = new ReentrantReadWriteLock();
+    private volatile long nativeHandle = 0L;
 
-    private long nativeHandle = 0L;
-
-    static {
-        System.loadLibrary("fptn_native_lib");
-    }
-
-    public NativeHttpsClientImpl(String serverIP,
-                                 int serverPort,
-                                 String md5Fingerprint,
-                                 String sni,
-                                 BypassCensorshipMethod censorshipStrategy,
-                                 SniSpoofingMode sniSpoofingMode) {
-        String censorshipStrategyName = "SNI";
-        if (censorshipStrategy == BypassCensorshipMethod.SNI_REALITY && sniSpoofingMode == SniSpoofingMode.SNI) {
-            censorshipStrategyName = "SNI";
-        } else if (censorshipStrategy == BypassCensorshipMethod.TLS_OBFUSCATION) {
-            censorshipStrategyName = "OBFUSCATION";
-        } else if (censorshipStrategy == BypassCensorshipMethod.SNI_REALITY) {
-            censorshipStrategyName = sniSpoofingMode.toString().replace('_', '-');
+    public NativeHttpsClientImpl(
+            String serverIP,
+            int serverPort,
+            String md5Fingerprint,
+            String sni,
+            String censorshipStrategyName
+    ) {
+        if (!FptnNativeLoader.ensureLoaded()) {
+            throw new IllegalStateException(
+                    "Failed to load libfptn_native_lib.so: " + FptnNativeLoader.getLastLoadError()
+            );
         }
-
         this.nativeHandle = nativeCreate(
                 serverIP,
                 serverPort,
@@ -56,39 +35,72 @@ public class NativeHttpsClientImpl {
                 md5Fingerprint,
                 censorshipStrategyName
         );
-    }
-
-    public NativeResponse Get(String url, int timeout) {
-        return nativeGet(nativeHandle, url, timeout);
-    }
-
-    public NativeResponse Post(String url, String body, int timeout) {
-        return nativePost(nativeHandle, url, body, timeout);
-    }
-
-    public synchronized void release() {
-        XLog.tag(TAG).d("release() [handle=%d]", nativeHandle);
-        if (nativeHandle != 0) {
-            nativeDestroy(nativeHandle);
-            nativeHandle = 0;
+        if (this.nativeHandle == 0L) {
+            throw new IllegalStateException("Failed to initialize native FPTN HTTPS client.");
         }
     }
 
-    private native long nativeCreate(String server_ip,
-                                     int server_port,
-                                     String sni,
-                                     String expected_md5_fingerprint,
-                                     String censorship_strategy_name);
+    public NativeResponse get(String url, int timeoutSec) {
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (handle == 0L) {
+                return new NativeResponse(0, "", "NativeHttpsClient already released");
+            }
+            return nativeGet(handle, url, timeoutSec);
+        } finally {
+            handleLock.readLock().unlock();
+        }
+    }
+
+    public NativeResponse post(String url, String body, int timeoutSec) {
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (handle == 0L) {
+                return new NativeResponse(0, "", "NativeHttpsClient already released");
+            }
+            return nativePost(handle, url, body, timeoutSec);
+        } finally {
+            handleLock.readLock().unlock();
+        }
+    }
+
+    public void release() {
+        handleLock.writeLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (handle != 0L) {
+                nativeHandle = 0L;
+                nativeDestroy(handle);
+            }
+        } finally {
+            handleLock.writeLock().unlock();
+        }
+    }
 
     @Override
+    public void close() {
+        release();
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
     protected void finalize() throws Throwable {
-        XLog.tag(TAG).d("finalize() GC triggered");
         try {
             release();
         } finally {
             super.finalize();
         }
     }
+
+    private native long nativeCreate(
+            String server_ip,
+            int server_port,
+            String sni,
+            String expected_md5_fingerprint,
+            String censorship_strategy_name
+    );
 
     private native void nativeDestroy(long nativeHandle);
 

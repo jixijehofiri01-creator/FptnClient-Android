@@ -1,0 +1,8 @@
+# Prebuilt native FPTN core binaries (libfptn_native_lib.so)
+# Upstream source: https://github.com/fptn-project/FptnClient-Android
+# Upstream core:   https://github.com/fptn-project/fptn
+# Verify integrity with: sha256sum -c app/src/main/jniLibs/SHA256SUMS.txt
+
+493c95e96bfd12f8e6b0301aa6bd953b46c29ed0cf75589900d3f8809eb20af2  app/src/main/jniLibs/arm64-v8a/libfptn_native_lib.so
+9b4915a28fcb4bc21dc83c14ba6c11535c69bfdb11f86f5a1949b31cfc5579b1  app/src/main/jniLibs/armeabi-v7a/libfptn_native_lib.so
+d7611d290ee38e7bebb40fd62b648439cdf47a16f8544911e8ff3b9c8a723cee  app/src/main/jniLibs/x86_64/libfptn_native_lib.so

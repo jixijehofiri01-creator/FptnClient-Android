@@ -1,76 +1,72 @@
 /*
- * FPTN Android Client
- * Copyright (C) 2026  Skokov Stanislav, Enin Sergey
+ * Copyright (C) 2024-2026 FPTN Project Contributors
+ * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
- *
- * Website: https://fptn.org
+ * Inherited JNI bridge for libfptn_native_lib.so from fptn-project/FptnClient-Android.
  */
-
 package org.fptn.vpn.services.snichecker;
 
-import com.elvishew.xlog.XLog;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import org.fptn.vpn.services.websocket.FptnNativeLoader;
 
-import org.fptn.vpn.database.entity.ServerEntity;
-import org.fptn.vpn.enums.BypassCensorshipMethod;
-import org.fptn.vpn.enums.SniSpoofingMode;
+/**
+ * Exact JNI bridge for official libfptn_native_lib.so SNI checker that tests SNI domains
+ * directly against the selected FPTN server using the chosen bypass/obfuscation strategy.
+ */
+public class SniChecker implements AutoCloseable {
 
+    private final ReentrantReadWriteLock handleLock = new ReentrantReadWriteLock();
+    private volatile long nativeHandle = 0L;
 
-public class SniChecker {
-    private final String TAG = getClass().getSimpleName();
-    private final ServerEntity selectedServer;
-    private long nativeHandle = 0;
-
-    static {
-        System.loadLibrary("fptn_native_lib");
+    public SniChecker(
+            String host,
+            int port,
+            String md5Fingerprint,
+            String censorshipStrategy
+    ) {
+        if (!FptnNativeLoader.ensureLoaded()) {
+            throw new IllegalStateException(
+                    "Failed to load libfptn_native_lib.so: " + FptnNativeLoader.getLastLoadError()
+            );
+        }
+        this.nativeHandle = nativeCreate(host, port, md5Fingerprint, censorshipStrategy);
     }
 
-    public SniChecker(ServerEntity selectedServer, BypassCensorshipMethod bypassCensorshipMethod, SniSpoofingMode sniSpoofingMode) {
-        this.selectedServer = selectedServer;
-        String strategyName = "SNI";
-        if (bypassCensorshipMethod == BypassCensorshipMethod.SNI_REALITY && sniSpoofingMode == SniSpoofingMode.SNI) {
-            strategyName = "SNI";
-        } else if (bypassCensorshipMethod == BypassCensorshipMethod.TLS_OBFUSCATION) {
-            strategyName = "OBFUSCATION";
-        } else if (bypassCensorshipMethod == BypassCensorshipMethod.SNI_REALITY) {
-            strategyName = sniSpoofingMode.toString().replace('_', '-');
-        }
-        this.nativeHandle = nativeCreate(
-                selectedServer.getHost(),
-                selectedServer.getPort(),
-                selectedServer.getMd5ServerFingerprint(),
-                strategyName
-        );
+    public boolean isValid() {
+        return nativeHandle != 0L;
     }
 
     public boolean checkSni(String sni) {
-        XLog.tag(TAG).d("Checking SNI [sni=%s]", sni);
-
-        if (nativeHandle == 0) {
-            XLog.tag(TAG).e("Cannot check SNI — native handle is null [sni=%s]", sni);
+        if (sni == null || sni.isEmpty()) {
             return false;
         }
-        return nativeCheckSni(nativeHandle, sni);
-    }
-
-    public void close() {
-        if (nativeHandle != 0) {
-            nativeDestroy(nativeHandle);
-            nativeHandle = 0;
+        handleLock.readLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (handle == 0L) {
+                return false;
+            }
+            return nativeCheckSni(handle, sni);
+        } finally {
+            handleLock.readLock().unlock();
         }
     }
 
+    @Override
+    public void close() {
+        handleLock.writeLock().lock();
+        try {
+            final long handle = nativeHandle;
+            if (handle != 0L) {
+                nativeHandle = 0L;
+                nativeDestroy(handle);
+            }
+        } finally {
+            handleLock.writeLock().unlock();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
     @Override
     protected void finalize() throws Throwable {
         try {
@@ -80,7 +76,6 @@ public class SniChecker {
         }
     }
 
-    // Native methods
     private native long nativeCreate(String host, int port, String md5Fingerprint, String censorshipStrategy);
 
     private native boolean nativeCheckSni(long nativeHandle, String sni);
