@@ -126,6 +126,14 @@ object AdAwayDomainClassifier {
         "collector.",
     )
 
+    private fun matchesTokenAtLabelBoundary(domain: String, token: String): Boolean {
+        return when {
+            token.endsWith('.') -> domain.startsWith(token) || domain.contains(".$token")
+            token.contains('.') -> domain == token || domain.endsWith(".$token")
+            else -> domain.contains(token)
+        }
+    }
+
     fun classify(rawDomain: String): AdAwayDomainCategory {
         val domain = rawDomain.trim().lowercase().trimEnd('.')
         if (domain.isEmpty() || !domain.contains('.')) return AdAwayDomainCategory.CLEAN
@@ -136,13 +144,13 @@ object AdAwayDomainClassifier {
             }
         }
         for (token in AD_SUBSTRINGS) {
-            if (domain.contains(token)) return AdAwayDomainCategory.AD
+            if (matchesTokenAtLabelBoundary(domain, token)) return AdAwayDomainCategory.AD
         }
         for (token in TRACKER_SUBSTRINGS) {
-            if (domain.contains(token)) return AdAwayDomainCategory.TRACKER
+            if (matchesTokenAtLabelBoundary(domain, token)) return AdAwayDomainCategory.TRACKER
         }
         for (token in TELEMETRY_SUBSTRINGS) {
-            if (domain.contains(token)) return AdAwayDomainCategory.TELEMETRY
+            if (matchesTokenAtLabelBoundary(domain, token)) return AdAwayDomainCategory.TELEMETRY
         }
         return AdAwayDomainCategory.CLEAN
     }

@@ -281,7 +281,11 @@ object GeoIpDatabaseManager {
                                 lastFailureMsg = "$sourceLabel: HTTP ${resp.code}"
                                 null
                             } else {
-                                resp.body?.string()
+                                readBoundedUtf8Body(resp.body, maxBytes = 4_000_000)
+                                    ?: run {
+                                        lastFailureMsg = "$sourceLabel: ответ превысил лимит 4 МБ"
+                                        null
+                                    }
                             }
                         }
                     }.onFailure { ex ->
@@ -490,5 +494,24 @@ object GeoIpDatabaseManager {
             file.writeText(tmp.readText())
             tmp.delete()
         }
+    }
+
+    private fun readBoundedUtf8Body(body: okhttp3.ResponseBody?, maxBytes: Int): String? {
+        if (body == null) return null
+        val declaredLen = body.contentLength()
+        if (declaredLen > maxBytes.toLong()) return null
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        body.byteStream().use { input ->
+            var total = 0
+            while (true) {
+                val read = input.read(buf)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buf, 0, read)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
     }
 }

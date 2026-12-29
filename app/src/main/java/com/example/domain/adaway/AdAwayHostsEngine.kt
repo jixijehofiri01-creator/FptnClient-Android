@@ -38,6 +38,8 @@ object AdAwayHostsEngine {
     private val HOSTNAME_REGEX = Regex("""^[a-z0-9](?:[a-z0-9\-_]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-_]{0,61}[a-z0-9])?)*$""")
     private val WILDCARD_HOST_REGEX = Regex("""^[a-z0-9*?._\-]+$""")
     private val IPV4_REGEX = Regex("""^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$""")
+    private val IPV6_CHARS_REGEX = Regex("""^[0-9a-fA-F:]+$""")
+    private const val MAX_WILDCARD_STARS = 4
 
     private val RESERVED_HOSTS = setOf(
         "localhost",
@@ -95,22 +97,54 @@ object AdAwayHostsEngine {
     fun isValidAllowPattern(pattern: String): Boolean {
         val norm = normalizeHostname(pattern)
         if (norm.isEmpty() || norm.length > 253) return false
-        return WILDCARD_HOST_REGEX.matches(norm)
+        if (!WILDCARD_HOST_REGEX.matches(norm)) return false
+        val collapsedStars = collapseConsecutiveStars(norm).count { it == '*' }
+        return collapsedStars <= MAX_WILDCARD_STARS
     }
 
     fun isValidIpv4(ip: String): Boolean = IPV4_REGEX.matches(ip.trim())
 
+    fun isValidIpv6(ip: String): Boolean {
+        val trimmed = ip.trim()
+        if (trimmed.isEmpty() || trimmed.length > 45 || !trimmed.contains(':')) return false
+        if (!IPV6_CHARS_REGEX.matches(trimmed)) return false
+        return runCatching {
+            java.net.InetAddress.getByName(trimmed) is java.net.Inet6Address
+        }.getOrDefault(false)
+    }
+
+    private fun collapseConsecutiveStars(input: String): String {
+        val sb = StringBuilder(input.length)
+        var prevStar = false
+        for (ch in input) {
+            if (ch == '*') {
+                if (!prevStar) {
+                    sb.append('*')
+                    prevStar = true
+                }
+            } else {
+                sb.append(ch)
+                prevStar = false
+            }
+        }
+        return sb.toString()
+    }
+
     /**
-     * Converts an AdAway wildcard pattern (`*` = any chars, `?` = single char) to a safe Regex.
+     * Converts an AdAway wildcard pattern (`*` = any host chars, `?` = single char) to a ReDoS-safe Regex.
      */
     fun wildcardToRegex(wildcard: String): Regex {
-        val norm = normalizeHostname(wildcard)
-        val sb = StringBuilder(norm.length + 8)
+        val norm = collapseConsecutiveStars(normalizeHostname(wildcard))
+        if (norm.isEmpty() || norm.length > 253 || norm.count { it == '*' } > MAX_WILDCARD_STARS) {
+            // Reject overly complex patterns rather than risking catastrophic regex backtracking.
+            return Regex("^(?!)$")
+        }
+        val sb = StringBuilder(norm.length + 16)
         sb.append('^')
         for (ch in norm) {
             when (ch) {
-                '*' -> sb.append(".*")
-                '?' -> sb.append('.')
+                '*' -> sb.append("[a-z0-9._-]*")
+                '?' -> sb.append("[a-z0-9._-]")
                 '.', '(', ')', '[', ']', '$', '^', '{', '}', '|', '\\', '+' -> {
                     sb.append('\\').append(ch)
                 }
@@ -245,7 +279,7 @@ object AdAwayHostsEngine {
         }
 
         val redirectIpv4 = config.redirectionIpv4.takeIf { isValidIpv4(it) } ?: BOGUS_IPV4
-        val redirectIpv6 = config.redirectionIpv6.trim().ifEmpty { "::" }
+        val redirectIpv6 = config.redirectionIpv6.trim().takeIf { isValidIpv6(it) } ?: "::"
 
         val df = SimpleDateFormat("yyyy-MM-dd HH:mm:ss 'UTC'", Locale.ROOT).apply {
             timeZone = TimeZone.getTimeZone("UTC")

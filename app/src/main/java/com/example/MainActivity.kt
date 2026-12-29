@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
             data.startsWith("fptn://", ignoreCase = true)
         ) {
             incomingDeepLinkToken = data
+            intent?.data = null
         }
     }
 }

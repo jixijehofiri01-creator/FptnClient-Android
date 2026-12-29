@@ -53,7 +53,7 @@ object RootStealthTunOpener {
     private val libc: LibC? by lazy {
         runCatching { Native.load("c", LibC::class.java) }
             .onFailure { ex ->
-                AppLogStore.error("StealthTun", "Не удалось загрузить JNA libc: ${ex.message}")
+                AppLogStore.error("RootTun", "Не удалось загрузить JNA libc: ${ex.message}")
             }
             .getOrNull()
     }
@@ -68,18 +68,21 @@ object RootStealthTunOpener {
     private var cachedSuSelinuxType: String? = null
 
     /**
-     * Builds valid magiskpolicy / ksud live SELinux rules.
-     * Note: `magiskpolicy --live` rejects the keyword `self` as target type ("target type self does not exist"),
-     * so we MUST specify `$appSelinuxType` explicitly as both source and target!
+     * Builds minimal least-privilege live SELinux rules strictly for `SCM_RIGHTS` FD handoff from
+     * the root helper (`$suSelinuxType`) to the app process (`$appSelinuxType`).
+     *
+     * Security invariants:
+     * - NEVER grants `$appSelinuxType` direct access to `tun_device chr_file` (the root helper
+     *   opens `/dev/tun` and calls `ioctl(TUNSETIFF)` as UID 0).
+     * - NEVER grants `$appSelinuxType` `unix_stream_socket connectto` toward `$suSelinuxType`
+     *   (the app is the LocalServerSocket listener; only `$suSelinuxType` initiates connectto).
+     * - NEVER grants `tun_socket { create attach_queue relabelfrom relabelto }` to `untrusted_app`.
+     * - NEVER uses `self` as a target type (rejected by `magiskpolicy --live`).
      */
     fun buildSelinuxPolicyRules(appSelinuxType: String, suSelinuxType: String): List<String> = listOf(
-        "allow $appSelinuxType $suSelinuxType fd use",
-        "allow $suSelinuxType $appSelinuxType fd use",
-        "allow $appSelinuxType $suSelinuxType unix_stream_socket { connectto read write getattr sendto recvfrom }",
         "allow $suSelinuxType $appSelinuxType unix_stream_socket { connectto read write getattr sendto recvfrom }",
-        "allow $appSelinuxType tun_device chr_file { open read write ioctl getattr }",
-        "allow $appSelinuxType $suSelinuxType tun_socket { read write getattr setattr attach_queue relabelfrom relabelto }",
-        "allow $appSelinuxType $appSelinuxType tun_socket { create attach_queue read write getattr setattr }",
+        "allow $appSelinuxType $suSelinuxType fd use",
+        "allow $appSelinuxType $suSelinuxType tun_socket { read write getattr }",
     )
 
     fun openStealthTun(
@@ -118,17 +121,10 @@ object RootStealthTunOpener {
             "Подготовка Root TUN ($safeTunName, ip=$clientIpv4, mtu=$mtu, uid=$appUid, appSE=$appSelinuxType, suSE=$suSelinuxType, dev=$tunDevicePath)…",
         )
 
-        // Apply live SELinux policy ONCE per process so reconnects stay instant and clean
-        val selinuxKey = "$appSelinuxType|$suSelinuxType"
-        if (lastPatchedSelinuxKey != selinuxKey) {
-            val seRules = buildSelinuxPolicyRules(appSelinuxType, suSelinuxType)
-            if (applyLiveSelinuxPolicy(seRules)) {
-                lastPatchedSelinuxKey = selinuxKey
-            }
-        }
-
-        // Primary path: Root app_process helper + SCM_RIGHTS FD passing (works on Android 14/15/16!)
-        val scmResult = openViaRootScmRightsHelper(
+        // Primary path (zero SELinux modification first): Root app_process helper + SCM_RIGHTS FD passing.
+        // Only if SELinux Enforcing actively denies the FD handoff do we apply the minimal 3-rule
+        // FD-handoff policy (never granting tun_device open or app->su connectto to untrusted_app).
+        var scmResult = openViaRootScmRightsHelper(
             context = context,
             tunName = safeTunName,
             clientIpv4 = clientIpv4,
@@ -138,10 +134,33 @@ object RootStealthTunOpener {
             return scmResult
         }
 
-        val scmErr = scmResult.exceptionOrNull()?.message ?: "unknown"
-        AppLogStore.warn("StealthTun", "SCM_RIGHTS helper не сработал ($scmErr) - пробуем прямой fallback…")
+        val firstScmErr = scmResult.exceptionOrNull()?.message ?: "unknown"
+        val selinuxKey = "$appSelinuxType|$suSelinuxType"
+        val looksLikeSelinuxDenial = firstScmErr.contains("Permission denied", ignoreCase = true) ||
+            firstScmErr.contains("EACCES", ignoreCase = true) ||
+            firstScmErr.contains("EPERM", ignoreCase = true) ||
+            firstScmErr.contains("denied", ignoreCase = true) ||
+            firstScmErr.contains("timedOut=true", ignoreCase = true)
+        if (looksLikeSelinuxDenial && lastPatchedSelinuxKey != selinuxKey) {
+            val seRules = buildSelinuxPolicyRules(appSelinuxType, suSelinuxType)
+            if (applyLiveSelinuxPolicy(seRules)) {
+                lastPatchedSelinuxKey = selinuxKey
+                scmResult = openViaRootScmRightsHelper(
+                    context = context,
+                    tunName = safeTunName,
+                    clientIpv4 = clientIpv4,
+                    mtu = mtu,
+                )
+                if (scmResult.isSuccess) {
+                    return scmResult
+                }
+            }
+        }
 
-        // Fallback path: direct open("/dev/tun") + ioctl(TUNSETIFF)
+        val scmErr = scmResult.exceptionOrNull()?.message ?: firstScmErr
+        AppLogStore.warn("RootTun", "SCM_RIGHTS helper не сработал ($scmErr) - пробуем прямой fallback…")
+
+        // Fallback path: direct open("/dev/tun") + ioctl(TUNSETIFF) with group-scoped 0660 ownership
         return openDirectFallback(
             appUid = appUid,
             tunDevicePath = tunDevicePath,
@@ -181,6 +200,11 @@ object RootStealthTunOpener {
             try {
                 client = serverSocket.accept()
                 client.soTimeout = 5000
+                val peerUid = runCatching { client.peerCredentials?.uid }.getOrNull()
+                if (peerUid != 0) {
+                    serverErr.set("Отклонён не-root клиент LocalSocket (uid=$peerUid)")
+                    return@Thread
+                }
                 val marker = client.inputStream.read()
                 val fds = client.ancillaryFileDescriptors
                 if (marker == 0x4F && !fds.isNullOrEmpty()) {
@@ -310,16 +334,17 @@ object RootStealthTunOpener {
         primaryError: String,
     ): Result<ParcelFileDescriptor> {
         val cLib = libc ?: return Result.failure(
-            IllegalStateException("Сбой Stealth TUN: $primaryError (JNA libc недоступна)"),
+            IllegalStateException("Сбой Root TUN: $primaryError (JNA libc недоступна)"),
         )
 
-        // Best-effort cleanup & chmod (do NOT abort if toybox `ip` lacks `ip tuntap` subcommand!)
+        // Prefer group-scoped /dev/tun permissions owned by root:<appUid> instead of world-writable 0666.
         Shell.cmd(
             "ip link set dev $tunName down 2>/dev/null || true",
             "ip link del dev $tunName 2>/dev/null || true",
             "ip tuntap del dev $tunName mode tun 2>/dev/null || true",
             "ip tuntap add dev $tunName mode tun user $appUid 2>/dev/null || true",
-            "chmod 0666 $tunDevicePath 2>/dev/null || true",
+            "chown 0:$appUid $tunDevicePath 2>/dev/null || true",
+            "chmod 0660 $tunDevicePath 2>/dev/null || true",
         ).exec()
 
         var rawFd = -1
@@ -343,7 +368,6 @@ object RootStealthTunOpener {
             val upRes = Shell.cmd(
                 "ip addr replace $clientIpv4/32 dev $tunName",
                 "ip link set dev $tunName mtu $mtu txqueuelen 1000 up 2>/dev/null || ip link set dev $tunName mtu $mtu up",
-                "chmod 0660 $tunDevicePath 2>/dev/null || true",
             ).exec()
             if (!upRes.isSuccess) {
                 val upErr = (upRes.err + upRes.out).joinToString(" | ").trim()
@@ -361,7 +385,6 @@ object RootStealthTunOpener {
                 runCatching { cLib.close(rawFd) }
             }
             Shell.cmd(
-                "chmod 0660 $tunDevicePath 2>/dev/null || true",
                 "ip link set dev $tunName down 2>/dev/null || true",
                 "ip tuntap del dev $tunName mode tun 2>/dev/null || true",
             ).exec()
@@ -371,6 +394,11 @@ object RootStealthTunOpener {
             return Result.failure(
                 IllegalStateException("Не удалось открыть Root TUN ($tunName): $primaryError | fallback: $detail", ex),
             )
+        } finally {
+            Shell.cmd(
+                "chown 0:0 $tunDevicePath 2>/dev/null || true",
+                "chmod 0660 $tunDevicePath 2>/dev/null || true",
+            ).exec()
         }
     }
 

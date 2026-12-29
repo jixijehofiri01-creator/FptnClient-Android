@@ -9,6 +9,8 @@ import com.example.domain.model.DnsMode
 import com.example.domain.model.FlagMatrixDirection
 import com.example.domain.model.GlassMaterialStyle
 import com.example.domain.model.GlowBarMode
+import com.example.domain.model.HotspotBand
+import com.example.domain.model.HotspotSecurity
 import com.example.domain.model.ManualOverrideKey
 import com.example.domain.model.MaterialPalettePreset
 import com.example.domain.model.NetworkPresetCodec
@@ -32,7 +34,8 @@ data class BackupPayload(
 )
 
 enum class BackupFormat(val title: String) {
-    FULL_CLIENT("Полная резервная копия (v16)"),
+    ENCRYPTED_FULL("Зашифрованная копия (AES-256)"),
+    FULL_CLIENT("Полная резервная копия (v18)"),
     OFFICIAL_COMPATIBLE("Совместимый формат FPTN"),
     RAW_TOKENS("Токены fptn:/fptnb:"),
 }
@@ -45,30 +48,103 @@ data class BackupProfileEntry(
 
 object BackupCodec {
 
-    private const val BACKUP_SCHEMA_VERSION = 16
+    private const val BACKUP_SCHEMA_VERSION = 18
+    private const val ENCRYPTED_FORMAT = "fptn_client_encrypted"
+    private const val PBKDF2_ITERATIONS = 120_000
+    private const val AES_KEY_BITS = 256
+    private const val SALT_BYTES = 16
+    private const val GCM_IV_BYTES = 12
+    private const val GCM_TAG_BITS = 128
 
     /**
-     * Full client backup (schema v16): exports 100% of VpnSettings - tokens, presets, quick tiles,
-     * Smart DNS catalog, custom domain & per-server routing rules, Hotspot TTL/KillSwitch, Root mode,
-     * timeouts, watchdog, hints/onboarding state, theme, glass, haptics, solar/weather, flag backdrop,
-     * and AGSL wave preferences.
+     * Checks whether [rawText] is a password-encrypted FPTN client backup envelope.
      */
-    fun encode(profiles: List<TokenProfile>, settings: VpnSettings): String {
+    fun isEncryptedBackup(rawText: String): Boolean {
+        val trimmed = rawText.trim()
+        if (!trimmed.startsWith("{")) return false
+        return runCatching {
+            JSONObject(trimmed).optString("format") == ENCRYPTED_FORMAT
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Encrypts a full backup (including VPN access tokens and hotspot password) using
+     * PBKDF2-HMAC-SHA256 (120,000 iterations) + AES-256-GCM with random salt and IV.
+     */
+    fun encodeEncrypted(
+        profiles: List<TokenProfile>,
+        settings: VpnSettings,
+        passphrase: String,
+    ): String {
+        val pass = passphrase.trim()
+        require(pass.length >= 4) { "Пароль шифрования должен содержать минимум 4 символа." }
+
+        val plaintextJson = encode(
+            profiles = profiles,
+            settings = settings,
+            includeSensitiveSecrets = true,
+        )
+        val rng = java.security.SecureRandom()
+        val salt = ByteArray(SALT_BYTES).also { rng.nextBytes(it) }
+        val iv = ByteArray(GCM_IV_BYTES).also { rng.nextBytes(it) }
+        val keyBytes = deriveAesKey(pass, salt, PBKDF2_ITERATIONS)
+        val ciphertext = try {
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            val keySpec = javax.crypto.spec.SecretKeySpec(keyBytes, "AES")
+            cipher.init(
+                javax.crypto.Cipher.ENCRYPT_MODE,
+                keySpec,
+                javax.crypto.spec.GCMParameterSpec(GCM_TAG_BITS, iv),
+            )
+            cipher.doFinal(plaintextJson.toByteArray(Charsets.UTF_8))
+        } finally {
+            keyBytes.fill(0)
+        }
+
+        val envelope = JSONObject().apply {
+            put("format", ENCRYPTED_FORMAT)
+            put("schema_version", BACKUP_SCHEMA_VERSION)
+            put("exported_at", System.currentTimeMillis())
+            put("kdf", "PBKDF2WithHmacSHA256")
+            put("iterations", PBKDF2_ITERATIONS)
+            put("cipher", "AES-256-GCM")
+            put("salt_b64", encodeBase64(salt))
+            put("iv_b64", encodeBase64(iv))
+            put("ciphertext_b64", encodeBase64(ciphertext))
+        }
+        return envelope.toString(2)
+    }
+
+    /**
+     * Full client backup (schema v18): exports VpnSettings.
+     *
+     * Security default: [includeSensitiveSecrets] is `false`, so unencrypted JSON NEVER writes
+     * plaintext `raw_token` values or `hotspot_custom_password`. Use [encodeEncrypted] with a
+     * user passphrase to back up tokens and hotspot passwords safely.
+     */
+    fun encode(
+        profiles: List<TokenProfile>,
+        settings: VpnSettings,
+        includeSensitiveSecrets: Boolean = false,
+    ): String {
         val root = JSONObject().apply {
             put("format", "fptn_client_full")
             put("schema_version", BACKUP_SCHEMA_VERSION)
             put("exported_at", System.currentTimeMillis())
+            put("secrets_redacted", !includeSensitiveSecrets)
             put(
                 "profiles",
                 JSONArray().apply {
-                    profiles.forEach { profile ->
-                        put(
-                            JSONObject().apply {
-                                put("name", profile.name)
-                                put("raw_token", profile.rawToken)
-                                put("enabled", profile.enabled)
-                            },
-                        )
+                    if (includeSensitiveSecrets) {
+                        profiles.forEach { profile ->
+                            put(
+                                JSONObject().apply {
+                                    put("name", profile.name)
+                                    put("raw_token", profile.rawToken)
+                                    put("enabled", profile.enabled)
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -159,6 +235,7 @@ object BackupCodec {
                     put("app_language", settings.appLanguage.name)
                     put("reconnect_on_failure", settings.reconnectOnFailure)
                     put("reconnect_on_network_change", settings.reconnectOnNetworkChange)
+                    put("captive_portal_bypass_prompt_enabled", settings.captivePortalBypassPromptEnabled)
                     put("auto_rotate_sni_on_fail", settings.autoRotateSniOnFail)
                     put("auto_failover_server", settings.autoFailoverServer)
                     put("max_reconnect_attempts", settings.maxReconnectAttempts)
@@ -191,6 +268,14 @@ object BackupCodec {
                     put("hotspot_ttl_value", settings.hotspotTtlValue)
                     put("hotspot_kill_switch", settings.hotspotKillSwitch)
                     put("hotspot_auto_share_with_vpn", settings.hotspotAutoShareWithVpn)
+                    put("hotspot_use_system_config", settings.hotspotUseSystemConfig)
+                    put("hotspot_custom_ssid", settings.hotspotCustomSsid)
+                    if (includeSensitiveSecrets) {
+                        put("hotspot_custom_password", settings.hotspotCustomPassword)
+                    }
+                    put("hotspot_band", settings.hotspotBand.name)
+                    put("hotspot_security", settings.hotspotSecurity.name)
+                    put("hotspot_manual_interfaces", JSONArray(settings.hotspotManualInterfaces.toList()))
                     put("skip_all_hints", settings.skipAllHints)
                     put("dismissed_hint_ids", JSONArray(settings.dismissedHintIds.toList()))
                     put("has_seen_welcome_showcase", settings.hasSeenWelcomeShowcase)
@@ -238,11 +323,16 @@ object BackupCodec {
 
     /**
      * Universal auto-detecting decoder:
-     * 1. Full client backup JSON (v1..v6).
+     * 0. Password-encrypted AES-256-GCM full backup (`fptn_client_encrypted`).
+     * 1. Full client backup JSON (v1..v18).
      * 2. Official-compatible JSON (`tokens` array + `sni_host` / `censorship_strategy`).
      * 3. Plain text containing one or more `fptn:` / `fptnb:` tokens.
      */
-    fun decode(rawText: String): Result<BackupPayload> = runCatching {
+    fun decode(
+        rawText: String,
+        baseSettings: VpnSettings = VpnSettings(),
+        passphrase: String? = null,
+    ): Result<BackupPayload> = runCatching {
         val trimmed = rawText.trim()
         require(trimmed.isNotEmpty()) { "Файл или текст резервной копии пуст." }
 
@@ -261,12 +351,46 @@ object BackupCodec {
             }
             return@runCatching BackupPayload(
                 profiles = entries,
-                settings = VpnSettings(),
+                settings = baseSettings,
                 detectedFormat = BackupFormat.RAW_TOKENS,
             )
         }
 
         val root = JSONObject(trimmed)
+
+        // Case 0: Password-encrypted AES-256-GCM envelope
+        if (root.optString("format") == ENCRYPTED_FORMAT) {
+            val pass = passphrase?.trim().orEmpty()
+            require(pass.isNotEmpty()) {
+                "Эта резервная копия зашифрована — введите пароль для расшифровки."
+            }
+            val iterations = root.optInt("iterations", PBKDF2_ITERATIONS).coerceIn(10_000, 600_000)
+            val salt = decodeBase64(root.getString("salt_b64"))
+            val iv = decodeBase64(root.getString("iv_b64"))
+            val ciphertext = decodeBase64(root.getString("ciphertext_b64"))
+            require(salt.size >= 8 && iv.size == GCM_IV_BYTES && ciphertext.size > 16) {
+                "Повреждённый формат зашифрованной резервной копии."
+            }
+            val keyBytes = deriveAesKey(pass, salt, iterations)
+            val decryptedText = try {
+                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                val keySpec = javax.crypto.spec.SecretKeySpec(keyBytes, "AES")
+                cipher.init(
+                    javax.crypto.Cipher.DECRYPT_MODE,
+                    keySpec,
+                    javax.crypto.spec.GCMParameterSpec(GCM_TAG_BITS, iv),
+                )
+                String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+            } catch (_: javax.crypto.AEADBadTagException) {
+                throw IllegalArgumentException("Неверный пароль или повреждённая резервная копия.")
+            } catch (_: java.security.GeneralSecurityException) {
+                throw IllegalArgumentException("Не удалось расшифровать резервную копию — проверьте пароль.")
+            } finally {
+                keyBytes.fill(0)
+            }
+            val innerPayload = decode(decryptedText, baseSettings = baseSettings, passphrase = null).getOrThrow()
+            return@runCatching innerPayload.copy(detectedFormat = BackupFormat.ENCRYPTED_FULL)
+        }
 
         // Case 2: Official-compatible JSON format
         if (root.optString("format") == "fptn_official_compatible" ||
@@ -316,13 +440,13 @@ object BackupCodec {
             val connStrategy = root.optString("connection_strategy", "rolling-tunnel")
             val sliding = SettingsDataStore.parseSlidingTunnelCompat(connStrategy)
 
-            val settings = VpnSettings(
+            val settings = baseSettings.copy(
                 customSni = sniHost,
                 bypassMethod = bypass,
                 sniSpoofingMode = spoofing,
                 slidingTunnelMode = sliding,
-                reconnectOnFailure = root.optBoolean("reconnect_on_failure", true),
-                reconnectOnNetworkChange = root.optBoolean("reconnect_on_network_change", true),
+                reconnectOnFailure = root.optBoolean("reconnect_on_failure", baseSettings.reconnectOnFailure),
+                reconnectOnNetworkChange = root.optBoolean("reconnect_on_network_change", baseSettings.reconnectOnNetworkChange),
             )
             return@runCatching BackupPayload(
                 profiles = profiles,
@@ -497,6 +621,7 @@ object BackupCodec {
                 ?: AppLanguage.SYSTEM,
             reconnectOnFailure = s.optBoolean("reconnect_on_failure", true),
             reconnectOnNetworkChange = s.optBoolean("reconnect_on_network_change", true),
+            captivePortalBypassPromptEnabled = s.optBoolean("captive_portal_bypass_prompt_enabled", true),
             autoRotateSniOnFail = s.optBoolean("auto_rotate_sni_on_fail", false),
             autoFailoverServer = s.optBoolean("auto_failover_server", false),
             maxReconnectAttempts = s.optInt("max_reconnect_attempts", 15).coerceIn(3, 50),
@@ -532,13 +657,20 @@ object BackupCodec {
             glassBorderHighlight = s.optDouble("glass_border_highlight", 0.34).toFloat().coerceIn(0.0f, 1.0f),
             glassRefractionShader = s.optBoolean("glass_refraction_shader", false),
             glowBarMode = GlowBarMode.fromStoredName(s.optString("glow_bar_mode").ifBlank { null }),
-            glowBarIntensity = s.optDouble("glow_bar_intensity", 0.40).toFloat().coerceIn(0.20f, 1.30f),
-            glowBarReactToVpn = s.optBoolean("glow_bar_react_to_vpn", false),
+            glowBarIntensity = s.optDouble("glow_bar_intensity", 0.26).toFloat().coerceIn(0.10f, 1.30f),
+            glowBarReactToVpn = s.optBoolean("glow_bar_react_to_vpn", true),
             glowBarRootSystemHook = s.optBoolean("glow_bar_root_system_hook", false),
             hotspotBypassCarrierTtl = s.optBoolean("hotspot_bypass_carrier_ttl", true),
             hotspotTtlValue = s.optInt("hotspot_ttl_value", 64).coerceIn(32, 255),
             hotspotKillSwitch = s.optBoolean("hotspot_kill_switch", false),
             hotspotAutoShareWithVpn = s.optBoolean("hotspot_auto_share_with_vpn", false),
+            hotspotUseSystemConfig = s.optBoolean("hotspot_use_system_config", true),
+            hotspotCustomSsid = s.optString("hotspot_custom_ssid", ""),
+            hotspotCustomPassword = s.optString("hotspot_custom_password", "")
+                .ifEmpty { baseSettings.hotspotCustomPassword },
+            hotspotBand = HotspotBand.entries.firstOrNull { it.name == s.optString("hotspot_band") } ?: HotspotBand.AUTO,
+            hotspotSecurity = HotspotSecurity.entries.firstOrNull { it.name == s.optString("hotspot_security") } ?: HotspotSecurity.WPA2,
+            hotspotManualInterfaces = jsonArrayToStringSet(s.optJSONArray("hotspot_manual_interfaces")),
             skipAllHints = s.optBoolean("skip_all_hints", false),
             dismissedHintIds = jsonArrayToStringSet(s.optJSONArray("dismissed_hint_ids")),
             hasSeenWelcomeShowcase = s.optBoolean("has_seen_welcome_showcase", false),
@@ -574,5 +706,76 @@ object BackupCodec {
     private fun extractRawTokensFromText(text: String): List<String> {
         val regex = Regex("""fptnb?:(?://)?[A-Za-z0-9+/=_\-]+""", RegexOption.IGNORE_CASE)
         return regex.findAll(text).map { it.value.trim() }.distinct().toList()
+    }
+
+    private fun deriveAesKey(passphrase: String, salt: ByteArray, iterations: Int): ByteArray {
+        val chars = passphrase.toCharArray()
+        return try {
+            val spec = javax.crypto.spec.PBEKeySpec(chars, salt, iterations, AES_KEY_BITS)
+            try {
+                javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(spec)
+                    .encoded
+            } finally {
+                spec.clearPassword()
+            }
+        } finally {
+            chars.fill('\u0000')
+        }
+    }
+
+    private const val B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    private fun encodeBase64(data: ByteArray): String {
+        val sb = StringBuilder(((data.size + 2) / 3) * 4)
+        var i = 0
+        while (i < data.size) {
+            val b0 = data[i].toInt() and 0xFF
+            val hasB1 = i + 1 < data.size
+            val hasB2 = i + 2 < data.size
+            val b1 = if (hasB1) data[i + 1].toInt() and 0xFF else 0
+            val b2 = if (hasB2) data[i + 2].toInt() and 0xFF else 0
+            val triple = (b0 shl 16) or (b1 shl 8) or b2
+            sb.append(B64_ALPHABET[(triple ushr 18) and 0x3F])
+            sb.append(B64_ALPHABET[(triple ushr 12) and 0x3F])
+            sb.append(if (hasB1) B64_ALPHABET[(triple ushr 6) and 0x3F] else '=')
+            sb.append(if (hasB2) B64_ALPHABET[triple and 0x3F] else '=')
+            i += 3
+        }
+        return sb.toString()
+    }
+
+    private fun decodeBase64(encoded: String): ByteArray {
+        val clean = encoded.filterNot { it.isWhitespace() }
+        require(clean.isNotEmpty() && clean.length % 4 == 0) { "Некорректная Base64 строка." }
+        val out = java.io.ByteArrayOutputStream((clean.length / 4) * 3)
+        var i = 0
+        while (i < clean.length) {
+            val c0 = b64Val(clean[i])
+            val c1 = b64Val(clean[i + 1])
+            val c2 = if (clean[i + 2] == '=') -1 else b64Val(clean[i + 2])
+            val c3 = if (clean[i + 3] == '=') -1 else b64Val(clean[i + 3])
+            require(c0 >= 0 && c1 >= 0 && (c2 >= 0 || clean[i + 2] == '=') && (c3 >= 0 || clean[i + 3] == '=')) {
+                "Некорректный символ Base64."
+            }
+            out.write((c0 shl 2) or (c1 ushr 4))
+            if (c2 >= 0) {
+                out.write(((c1 and 0x0F) shl 4) or (c2 ushr 2))
+                if (c3 >= 0) {
+                    out.write(((c2 and 0x03) shl 6) or c3)
+                }
+            }
+            i += 4
+        }
+        return out.toByteArray()
+    }
+
+    private fun b64Val(ch: Char): Int = when (ch) {
+        in 'A'..'Z' -> ch - 'A'
+        in 'a'..'z' -> ch - 'a' + 26
+        in '0'..'9' -> ch - '0' + 52
+        '+' -> 62
+        '/' -> 63
+        else -> -1
     }
 }

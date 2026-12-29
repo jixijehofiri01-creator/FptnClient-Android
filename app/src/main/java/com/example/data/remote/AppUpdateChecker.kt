@@ -6,10 +6,13 @@ import com.example.core.config.FptnConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
 data class ReleaseApkAsset(
@@ -53,57 +56,111 @@ object AppUpdateChecker {
         supportedAbis: Array<String> = Build.SUPPORTED_ABIS ?: emptyArray(),
     ): AppUpdateStatus = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder()
-                .url(FptnConstants.FORK_RELEASES_API_URL)
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "FPTN-VPN/$currentVersion (Android)")
-                .build()
+            val releaseJson = fetchLatestReleaseJson(currentVersion)
+                ?: return@withContext AppUpdateStatus.NoReleasesYet(currentVersion)
 
-            client.newCall(request).execute().use { response ->
-                if (response.code == 404) {
-                    return@withContext AppUpdateStatus.NoReleasesYet(currentVersion)
-                }
-                if (!response.isSuccessful) {
-                    return@withContext AppUpdateStatus.Error("HTTP ${response.code}")
-                }
-                val body = response.body?.string().orEmpty()
-                if (body.isBlank()) {
-                    return@withContext AppUpdateStatus.Error("Empty response")
-                }
-
-                val json = JSONObject(body)
-                val tagName = json.optString("tag_name", "").trim()
-                if (tagName.isBlank()) {
-                    return@withContext AppUpdateStatus.NoReleasesYet(currentVersion)
-                }
-
-                val htmlUrl = json.optString("html_url", "").ifBlank { FptnConstants.FORK_RELEASES_URL }
-                val notes = json.optString("body", "").trim()
-                val assets = parseApkAssets(json.optJSONArray("assets"))
-                val normalizedRemote = normalizeVersion(tagName)
-
-                if (!isNewerVersion(remoteVersion = tagName, currentVersion = currentVersion)) {
-                    return@withContext AppUpdateStatus.UpToDate(currentVersion)
-                }
-
-                val recommendedAsset = pickRecommendedAsset(assets, supportedAbis.toList())
-                AppUpdateStatus.UpdateAvailable(
-                    AppUpdateInfo(
-                        currentVersion = currentVersion,
-                        latestVersion = normalizedRemote,
-                        releaseUrl = htmlUrl,
-                        releaseNotes = notes,
-                        recommendedAsset = recommendedAsset,
-                        devicePrimaryAbi = supportedAbis.firstOrNull(),
-                    ),
-                )
+            val tagName = releaseJson.optString("tag_name", "").trim()
+            if (tagName.isBlank()) {
+                return@withContext AppUpdateStatus.NoReleasesYet(currentVersion)
             }
+
+            val rawHtmlUrl = releaseJson.optString("html_url", "").trim()
+            val htmlUrl = rawHtmlUrl.takeIf { isTrustedGithubReleaseUrl(it) } ?: FptnConstants.FORK_RELEASES_URL
+            val notes = releaseJson.optString("body", "").trim()
+            val assets = parseApkAssets(releaseJson.optJSONArray("assets"))
+            val normalizedRemote = normalizeVersion(tagName)
+
+            if (!isNewerVersion(remoteVersion = tagName, currentVersion = currentVersion)) {
+                return@withContext AppUpdateStatus.UpToDate(currentVersion)
+            }
+
+            val recommendedAsset = pickRecommendedAsset(assets, supportedAbis.toList())
+            AppUpdateStatus.UpdateAvailable(
+                AppUpdateInfo(
+                    currentVersion = currentVersion,
+                    latestVersion = normalizedRemote,
+                    releaseUrl = htmlUrl,
+                    releaseNotes = notes,
+                    recommendedAsset = recommendedAsset,
+                    devicePrimaryAbi = supportedAbis.firstOrNull(),
+                ),
+            )
         } catch (ce: CancellationException) {
             throw ce
+        } catch (e: HttpStatusException) {
+            AppUpdateStatus.Error("HTTP ${e.statusCode}")
         } catch (e: Exception) {
             AppUpdateStatus.Error(e.message ?: e::class.java.simpleName)
         }
     }
+
+    private class HttpStatusException(val statusCode: Int) : RuntimeException("HTTP $statusCode")
+
+    private const val MAX_GITHUB_JSON_BYTES = 1_048_576
+
+    private fun fetchLatestReleaseJson(currentVersion: String): JSONObject? {
+        val latestReq = buildGithubRequest(FptnConstants.FORK_RELEASES_API_URL, currentVersion)
+        client.newCall(latestReq).execute().use { response ->
+            when {
+                response.isSuccessful -> {
+                    val body = readBoundedBody(response.body, MAX_GITHUB_JSON_BYTES).orEmpty()
+                    if (body.isBlank()) throw IllegalStateException("Empty or oversized response")
+                    return JSONObject(body)
+                }
+                response.code != 404 -> throw HttpStatusException(response.code)
+            }
+        }
+
+        // Fallback for repositories whose newest published release is marked as a pre-release.
+        val listReq = buildGithubRequest(FptnConstants.FORK_RELEASES_LIST_API_URL, currentVersion)
+        client.newCall(listReq).execute().use { response ->
+            if (response.code == 404) return null
+            if (!response.isSuccessful) throw HttpStatusException(response.code)
+            val body = readBoundedBody(response.body, MAX_GITHUB_JSON_BYTES).orEmpty()
+            if (body.isBlank()) return null
+            val array = JSONArray(body)
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                if (!item.optBoolean("draft", false)) return item
+            }
+            return null
+        }
+    }
+
+    private fun readBoundedBody(body: ResponseBody?, maxBytes: Int): String? {
+        if (body == null) return null
+        if (body.contentLength() > maxBytes.toLong()) return null
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        body.byteStream().use { input ->
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    internal fun isTrustedGithubReleaseUrl(url: String): Boolean {
+        val parsed = url.trim().toHttpUrlOrNull() ?: return false
+        if (parsed.scheme != "https") return false
+        val host = parsed.host.lowercase()
+        return host == "github.com" ||
+            host == "objects.githubusercontent.com" ||
+            host == "release-assets.githubusercontent.com" ||
+            host.endsWith(".githubusercontent.com")
+    }
+
+    private fun buildGithubRequest(url: String, currentVersion: String): Request =
+        Request.Builder()
+            .url(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "FPTN-VPN/$currentVersion (Android)")
+            .build()
 
     fun normalizeVersion(raw: String): String {
         return raw.trim().removePrefix("v").removePrefix("V")
@@ -158,7 +215,7 @@ object AppUpdateChecker {
             val name = item.optString("name", "")
             val url = item.optString("browser_download_url", "")
             val size = item.optLong("size", 0L)
-            if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("https://")) {
+            if (name.endsWith(".apk", ignoreCase = true) && isTrustedGithubReleaseUrl(url)) {
                 result += ReleaseApkAsset(name = name, downloadUrl = url, sizeBytes = size)
             }
         }

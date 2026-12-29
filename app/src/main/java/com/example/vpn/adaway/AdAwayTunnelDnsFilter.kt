@@ -76,7 +76,7 @@ object AdAwayTunnelDnsFilter {
     private var filterEnabled: Boolean = false
 
     @Volatile
-    private var queryLogEnabled: Boolean = true
+    private var queryLogEnabled: Boolean = false
 
     private val queryIdGen = AtomicLong(1L)
     private val blockedCounter = AtomicLong(0L)
@@ -114,7 +114,7 @@ object AdAwayTunnelDnsFilter {
     fun clearRuntimeForTest() {
         filterEnabled = false
         activeIndex = null
-        queryLogEnabled = true
+        queryLogEnabled = false
         blockedCounter.set(0L)
         _sessionBlockedCount.value = 0L
         clearQueryLog()
@@ -123,6 +123,12 @@ object AdAwayTunnelDnsFilter {
     fun resetSessionCounter() {
         blockedCounter.set(0L)
         _sessionBlockedCount.value = 0L
+    }
+
+    fun syncRecentQueriesSnapshot(): List<AdAwayDnsQueryEntry> {
+        val snapshot = synchronized(logLock) { queryRing.toList() }
+        _recentQueries.value = snapshot
+        return snapshot
     }
 
     fun clearQueryLog() {
@@ -345,9 +351,17 @@ object AdAwayTunnelDnsFilter {
             while (queryRing.size > MAX_LOG_ENTRIES) {
                 queryRing.removeLast()
             }
-            queryRing.toList()
+            // Avoid allocating a fresh 100-item List on every packet in background
+            // when the DNS Log screen is not observing recentQueries.
+            if (_recentQueries.subscriptionCount.value > 0 || queryRing.size <= 12) {
+                queryRing.toList()
+            } else {
+                null
+            }
         }
-        _recentQueries.value = snapshot
+        if (snapshot != null) {
+            _recentQueries.value = snapshot
+        }
     }
 
     private fun buildEmptyNoDataReply(questionPrefix: ByteArray): ByteArray {

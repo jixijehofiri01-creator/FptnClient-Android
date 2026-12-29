@@ -157,6 +157,9 @@ object TokenSecretCipher {
 
     private fun isJvmOrRobolectricTestRuntime(): Boolean {
         val fingerprint = runCatching { Build.FINGERPRINT }.getOrNull()
-        return fingerprint.isNullOrBlank() || fingerprint.equals("robolectric", ignoreCase = true)
+        if (fingerprint.equals("robolectric", ignoreCase = true)) return true
+        val vmName = runCatching { System.getProperty("java.vm.name") }.getOrNull().orEmpty()
+        val isAndroidVm = vmName.contains("Dalvik", ignoreCase = true) || vmName.contains("ART", ignoreCase = true)
+        return !isAndroidVm
     }
 }

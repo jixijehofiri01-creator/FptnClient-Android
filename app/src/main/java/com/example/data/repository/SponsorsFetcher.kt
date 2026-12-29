@@ -217,7 +217,8 @@ object SponsorsFetcher {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val parsed = parseSponsorsFromReadme(resp.body?.string().orEmpty())
+                        val bodyText = readBoundedBody(resp.body, MAX_RESPONSE_BYTES) ?: return@use
+                        val parsed = parseSponsorsFromReadme(bodyText)
                         parsed.forEach { item ->
                             if (parsedReadmeSponsors.none { it.name.equals(item.name, ignoreCase = true) }) {
                                 parsedReadmeSponsors.add(item)
@@ -246,7 +247,8 @@ object SponsorsFetcher {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val json = JSONObject(resp.body?.string().orEmpty())
+                        val bodyText = readBoundedBody(resp.body, MAX_RESPONSE_BYTES) ?: return@use
+                        val json = JSONObject(bodyText)
                         stars = json.optInt("stargazers_count", 0).takeIf { it > 0 }
                         forks = json.optInt("forks_count", 0).takeIf { it > 0 }
                         json.optJSONObject("license")
@@ -274,7 +276,8 @@ object SponsorsFetcher {
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val json = JSONObject(resp.body?.string().orEmpty())
+                    val bodyText = readBoundedBody(resp.body, MAX_RESPONSE_BYTES) ?: return@use
+                    val json = JSONObject(bodyText)
                     releaseTag = json.optString("tag_name", "").takeIf { it.isNotBlank() }
                 }
             }
@@ -298,7 +301,8 @@ object SponsorsFetcher {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val arr = JSONArray(resp.body?.string().orEmpty())
+                        val bodyText = readBoundedBody(resp.body, MAX_RESPONSE_BYTES) ?: return@use
+                        val arr = JSONArray(bodyText)
                         for (i in 0 until arr.length()) {
                             val obj = arr.optJSONObject(i) ?: continue
                             val login = obj.optString("login", "").trim()
@@ -362,5 +366,25 @@ object SponsorsFetcher {
             forksCount = forks,
             licenseName = licenseName,
         )
+    }
+
+    private const val MAX_RESPONSE_BYTES = 512_000
+
+    private fun readBoundedBody(body: okhttp3.ResponseBody?, maxBytes: Int): String? {
+        if (body == null) return null
+        if (body.contentLength() > maxBytes.toLong()) return null
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        body.byteStream().use { input ->
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
     }
 }

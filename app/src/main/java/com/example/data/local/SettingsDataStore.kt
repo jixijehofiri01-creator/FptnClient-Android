@@ -2,9 +2,11 @@ package com.example.data.local
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -45,6 +47,7 @@ import java.security.SecureRandom
 
 private val Context.fptnSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "fptn_settings_prefs",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -166,6 +169,7 @@ class SettingsDataStore(private val context: Context) {
         val SERVER_ROUTING_RULES_JSON = stringPreferencesKey("server_routing_rules_json")
         val SERVER_ROUTING_GLOBAL_EXCLUDED_DOMAINS = stringSetPreferencesKey("server_routing_global_excluded_domains")
         val BUILT_IN_PRESETS_VERSION = intPreferencesKey("built_in_presets_version")
+        val CAPTIVE_PORTAL_BYPASS_PROMPT_ENABLED = booleanPreferencesKey("captive_portal_bypass_prompt_enabled")
         val GEOIP_AUTO_UPDATE_ENABLED = booleanPreferencesKey("geoip_auto_update_enabled")
         val GEOIP_UPDATE_INTERVAL_DAYS = intPreferencesKey("geoip_update_interval_days")
         val ENABLE_GLASS_DESIGN = booleanPreferencesKey("enable_glass_design")
@@ -325,6 +329,7 @@ class SettingsDataStore(private val context: Context) {
             appLanguage = appLanguage,
             reconnectOnFailure = prefs[Keys.RECONNECT_ON_FAILURE] ?: true,
             reconnectOnNetworkChange = prefs[Keys.RECONNECT_ON_NETWORK_CHANGE] ?: true,
+            captivePortalBypassPromptEnabled = prefs[Keys.CAPTIVE_PORTAL_BYPASS_PROMPT_ENABLED] ?: true,
             autoRotateSniOnFail = prefs[Keys.AUTO_ROTATE_SNI_ON_FAIL] ?: false,
             autoFailoverServer = prefs[Keys.AUTO_FAILOVER_SERVER] ?: false,
             maxReconnectAttempts = (prefs[Keys.MAX_RECONNECT_ATTEMPTS] ?: 15).coerceIn(3, 50),
@@ -350,7 +355,9 @@ class SettingsDataStore(private val context: Context) {
             hotspotAutoShareWithVpn = prefs[Keys.HOTSPOT_AUTO_SHARE_WITH_VPN] ?: false,
             hotspotUseSystemConfig = prefs[Keys.HOTSPOT_USE_SYSTEM_CONFIG] ?: true,
             hotspotCustomSsid = prefs[Keys.HOTSPOT_CUSTOM_SSID] ?: "",
-            hotspotCustomPassword = prefs[Keys.HOTSPOT_CUSTOM_PASSWORD] ?: "",
+            hotspotCustomPassword = prefs[Keys.HOTSPOT_CUSTOM_PASSWORD]
+                ?.let { raw -> if (raw.isEmpty()) "" else TokenSecretCipher.decrypt(raw) }
+                ?: "",
             hotspotBand = HotspotBand.entries.firstOrNull { it.name == prefs[Keys.HOTSPOT_BAND] } ?: HotspotBand.AUTO,
             hotspotSecurity = HotspotSecurity.entries.firstOrNull { it.name == prefs[Keys.HOTSPOT_SECURITY] } ?: HotspotSecurity.WPA2,
             hotspotManualInterfaces = prefs[Keys.HOTSPOT_MANUAL_INTERFACES] ?: emptySet(),
@@ -366,8 +373,8 @@ class SettingsDataStore(private val context: Context) {
             glassBorderHighlight = (prefs[Keys.GLASS_BORDER_HIGHLIGHT] ?: 0.34f).coerceIn(0f, 1f),
             glassRefractionShader = prefs[Keys.GLASS_REFRACTION_SHADER] ?: false,
             glowBarMode = GlowBarMode.fromStoredName(prefs[Keys.GLOW_BAR_MODE]),
-            glowBarIntensity = (prefs[Keys.GLOW_BAR_INTENSITY] ?: 0.40f).coerceIn(0.20f, 1.30f),
-            glowBarReactToVpn = prefs[Keys.GLOW_BAR_REACT_TO_VPN] ?: false,
+            glowBarIntensity = (prefs[Keys.GLOW_BAR_INTENSITY] ?: 0.26f).coerceIn(0.10f, 1.30f),
+            glowBarReactToVpn = prefs[Keys.GLOW_BAR_REACT_TO_VPN] ?: true,
             glowBarRootSystemHook = prefs[Keys.GLOW_BAR_ROOT_SYSTEM_HOOK] ?: false,
             hasSeenWelcomeShowcase = prefs[Keys.HAS_SEEN_WELCOME_SHOWCASE] ?: false,
             skipAllHints = prefs[Keys.SKIP_ALL_HINTS] ?: false,
@@ -563,6 +570,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.APP_LANGUAGE] = settings.appLanguage.name
             prefs[Keys.RECONNECT_ON_FAILURE] = settings.reconnectOnFailure
             prefs[Keys.RECONNECT_ON_NETWORK_CHANGE] = settings.reconnectOnNetworkChange
+            prefs[Keys.CAPTIVE_PORTAL_BYPASS_PROMPT_ENABLED] = settings.captivePortalBypassPromptEnabled
             prefs[Keys.AUTO_ROTATE_SNI_ON_FAIL] = settings.autoRotateSniOnFail
             prefs[Keys.AUTO_FAILOVER_SERVER] = settings.autoFailoverServer
             prefs[Keys.MAX_RECONNECT_ATTEMPTS] = settings.maxReconnectAttempts.coerceIn(3, 50)
@@ -584,7 +592,12 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.HOTSPOT_AUTO_SHARE_WITH_VPN] = settings.hotspotAutoShareWithVpn
             prefs[Keys.HOTSPOT_USE_SYSTEM_CONFIG] = settings.hotspotUseSystemConfig
             prefs[Keys.HOTSPOT_CUSTOM_SSID] = settings.hotspotCustomSsid
-            prefs[Keys.HOTSPOT_CUSTOM_PASSWORD] = settings.hotspotCustomPassword
+            prefs[Keys.HOTSPOT_CUSTOM_PASSWORD] = if (settings.hotspotCustomPassword.isEmpty()) {
+                ""
+            } else {
+                runCatching { TokenSecretCipher.encrypt(settings.hotspotCustomPassword) }
+                    .getOrDefault("")
+            }
             prefs[Keys.HOTSPOT_BAND] = settings.hotspotBand.name
             prefs[Keys.HOTSPOT_SECURITY] = settings.hotspotSecurity.name
             prefs[Keys.HOTSPOT_MANUAL_INTERFACES] = settings.hotspotManualInterfaces
@@ -598,7 +611,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.GLASS_BORDER_HIGHLIGHT] = settings.glassBorderHighlight.coerceIn(0f, 1f)
             prefs[Keys.GLASS_REFRACTION_SHADER] = settings.glassRefractionShader
             prefs[Keys.GLOW_BAR_MODE] = settings.glowBarMode.name
-            prefs[Keys.GLOW_BAR_INTENSITY] = settings.glowBarIntensity.coerceIn(0.20f, 1.30f)
+            prefs[Keys.GLOW_BAR_INTENSITY] = settings.glowBarIntensity.coerceIn(0.10f, 1.30f)
             prefs[Keys.GLOW_BAR_REACT_TO_VPN] = settings.glowBarReactToVpn
             prefs[Keys.GLOW_BAR_ROOT_SYSTEM_HOOK] = settings.glowBarRootSystemHook
             prefs[Keys.HAS_SEEN_WELCOME_SHOWCASE] = settings.hasSeenWelcomeShowcase

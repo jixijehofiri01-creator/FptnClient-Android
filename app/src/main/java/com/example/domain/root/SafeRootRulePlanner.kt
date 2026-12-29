@@ -559,14 +559,15 @@ object SafeRootRulePlanner {
             commands.add("iptables -w -t nat -A OUTPUT -j $CHAIN_DNS_NAT")
         }
 
-        // Isolated IPv6 DNS/DoT leak guard when IPv6 tunneling is disabled in Root mode:
-        // Forces Android netd (UID 0) off physical IPv6 UDP:53 / TCP:53 / TCP:853 onto in-tunnel
-        // IPv4 UDP:53 so ISP/router never sees IPv6 DNS leaks and AdAway DNS Log captures queries.
+        // Isolated IPv6 leak guard when IPv6 tunneling is disabled in Root mode:
+        // Blocks IPv6 DNS/DoT and public IPv6 bypass while keeping loopback, link-local, ULA, and appUid intact.
         if (!allowIpv6 && dnsRedirectEnabled) {
             commands.add("ip6tables -w -t filter -N $CHAIN_DNS_GUARD 2>/dev/null || true")
             commands.add("ip6tables -w -t filter -F $CHAIN_DNS_GUARD 2>/dev/null || true")
             commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -o lo -j RETURN 2>/dev/null || true")
             commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d ::1/128 -j RETURN 2>/dev/null || true")
+            commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d fe80::/10 -j RETURN 2>/dev/null || true")
+            commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d fc00::/7 -j RETURN 2>/dev/null || true")
             commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -m owner --uid-owner $appUid -j RETURN 2>/dev/null || true")
             commands.add(
                 "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p udp --dport 53 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || " +
@@ -582,6 +583,11 @@ object SafeRootRulePlanner {
                         "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 853 -j DROP 2>/dev/null || true",
                 )
             }
+            // Also block direct public IPv6 traffic (HTTPS/QUIC over cached AAAA or literal IPv6)
+            commands.add(
+                "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d 2000::/3 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || " +
+                    "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d 2000::/3 -j DROP 2>/dev/null || true",
+            )
             commands.add("ip6tables -w -t filter -A OUTPUT -j $CHAIN_DNS_GUARD 2>/dev/null || true")
         }
 
@@ -840,12 +846,12 @@ object SafeRootRulePlanner {
      * and legacy 0x4650), ipset, and iptables chains without deleting the TUN interface.
      */
     fun buildRulesOnlyCleanupCommands(): List<String> = listOf(
-        "ip rule del pref $SELF_UID_RULE_PREF 2>/dev/null || true",
-        "ip rule del fwmark $FPTN_SELF_BYPASS_MARK table $PHYSICAL_BYPASS_TABLE_ID 2>/dev/null || true",
+        "while ip rule del pref $SELF_UID_RULE_PREF 2>/dev/null; do :; done",
+        "while ip rule del fwmark $FPTN_SELF_BYPASS_MARK table $PHYSICAL_BYPASS_TABLE_ID 2>/dev/null; do :; done",
         "ip route flush table $PHYSICAL_BYPASS_TABLE_ID 2>/dev/null || true",
-        "ip rule del fwmark $FWMARK_MASK table $ROUTING_TABLE_ID pref $LEGACY_RULE_PREF 2>/dev/null || true",
-        "ip rule del fwmark $FWMARK_MASK table $ROUTING_TABLE_ID 2>/dev/null || true",
-        "ip rule del fwmark $LEGACY_FWMARK_HEX table $ROUTING_TABLE_ID 2>/dev/null || true",
+        "while ip rule del fwmark $FWMARK_MASK table $ROUTING_TABLE_ID pref $LEGACY_RULE_PREF 2>/dev/null; do :; done",
+        "while ip rule del fwmark $FWMARK_MASK table $ROUTING_TABLE_ID 2>/dev/null; do :; done",
+        "while ip rule del fwmark $LEGACY_FWMARK_HEX table $ROUTING_TABLE_ID 2>/dev/null; do :; done",
         "ip route flush table $ROUTING_TABLE_ID 2>/dev/null || true",
         "iptables -w -t mangle -D OUTPUT -j $CHAIN_SELF_OUTPUT 2>/dev/null || true",
         "iptables -w -t mangle -D OUTPUT -j $CHAIN_OUTPUT 2>/dev/null || true",

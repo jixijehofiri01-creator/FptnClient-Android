@@ -152,19 +152,19 @@ class WeatherRepository(private val context: Context) {
             return cachedBest
         }
 
-        // Request a single low-power current location fix on API 30+ if cache is missing or stale
+        // Request a single low-power coarse network/fused fix on API 30+ if cache is missing or stale.
+        // NEVER wake satellite GPS_PROVIDER for city weather (saves substantial radio/battery power).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val activeProviders = buildList {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     add(LocationManager.FUSED_PROVIDER)
                 }
                 add(LocationManager.NETWORK_PROVIDER)
-                add(LocationManager.GPS_PROVIDER)
             }
             for (provider in activeProviders) {
                 val enabled = runCatching { lm.isProviderEnabled(provider) }.getOrDefault(false)
                 if (!enabled) continue
-                val fresh = withTimeoutOrNull(5_500L) {
+                val fresh = withTimeoutOrNull(2_500L) {
                     suspendCancellableCoroutine<Location?> { cont ->
                         val signal = CancellationSignal()
                         cont.invokeOnCancellation { signal.cancel() }

@@ -337,7 +337,7 @@ object RootShellManager {
                     if (idRes.isSuccess && out.contains("uid=0")) {
                         _isRootAvailable.value = true
                         _isPersistentSessionAlive.value = true
-                        _lastProbeDetail.value = "Постоянная Root-сессия активна ($out)"
+                        _lastProbeDetail.value = "Root активен ($out)"
                         true
                     } else {
                         false

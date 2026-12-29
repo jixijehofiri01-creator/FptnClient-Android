@@ -148,7 +148,8 @@ class FptnRepository(
     ): Map<Long, Int?> =
         withContext(Dispatchers.IO) {
             if (servers.isEmpty()) return@withContext emptyMap()
-            val tcpLimiter = kotlinx.coroutines.sync.Semaphore(permits = 8)
+            val tcpLimiter = kotlinx.coroutines.sync.Semaphore(permits = 10)
+            val effectiveTcpTimeoutMs = timeoutMs.coerceIn(700, 1_800)
             val physicalNetwork = com.example.vpn.service.VpnPhysicalNetworkHelper.resolvePhysicalNetwork(
                 context = context,
                 activePhysicalNetworks = emptyMap(),
@@ -176,15 +177,15 @@ class FptnRepository(
                 }
 
             val mergedResults = linkedMapOf<Long, Int?>()
-            mergedResults.putAll(runTcpPass(servers, timeoutMs, physicalNetwork))
+            mergedResults.putAll(runTcpPass(servers, effectiveTcpTimeoutMs, physicalNetwork))
 
             // If ZERO servers responded on pass 1 (often cellular radio wakeup or transient route switch),
-            // pause 250ms and do one focused TCP retry without binding (in case physicalNetwork went stale).
+            // pause briefly and do one focused TCP retry without binding (in case physicalNetwork went stale).
             if (mergedResults.values.all { it == null } && servers.isNotEmpty()) {
-                kotlinx.coroutines.delay(250L)
+                kotlinx.coroutines.delay(180L)
                 val retryResults = runTcpPass(
                     targets = servers,
-                    passTimeoutMs = (timeoutMs + 800).coerceAtMost(FptnConstants.RETRY_PING_TIMEOUT_MAX_MS),
+                    passTimeoutMs = (effectiveTcpTimeoutMs + 500).coerceAtMost(FptnConstants.RETRY_PING_TIMEOUT_MAX_MS),
                     net = null,
                 )
                 for ((id, rtt) in retryResults) {
@@ -192,10 +193,20 @@ class FptnRepository(
                 }
             }
 
-            // Stage 2: Native BoringSSL HTTPS fallback probe for servers that failed plain TCP
-            // (matches upstream NativeSpeedTestTask probing /api/v1/test/file.bin through active SNI/obfuscation).
+            // Persist Stage 1 TCP results in a single transaction to avoid per-server Room emissions
+            val stage1Now = System.currentTimeMillis()
+            val stage1Batch = mergedResults.filterKeys { it > 0L }
+            if (stage1Batch.isNotEmpty()) {
+                tokenDao.updateServerPings(stage1Batch, stage1Now)
+            }
+
+            // Stage 2: Bounded Native BoringSSL HTTPS fallback probe for servers that failed plain TCP.
+            // Bounded to avoid dead/unreachable servers holding the Ping spinner open for 5-10+ seconds:
+            // if some servers already answered TCP, only probe up to 3 failed servers under a 2.3s ceiling.
             val failedServers = servers.filter { mergedResults[it.id] == null }
-            if (failedServers.isNotEmpty() && org.fptn.vpn.services.websocket.FptnNativeLoader.ensureLoaded()) {
+            val allFailedTcp = failedServers.size == servers.size
+            val fallbackTargets = if (allFailedTcp) failedServers.take(6) else failedServers.take(3)
+            if (fallbackTargets.isNotEmpty() && org.fptn.vpn.services.websocket.FptnNativeLoader.ensureLoaded()) {
                 val settings = runCatching { settingsDataStore.getCurrentSettings() }.getOrNull()
                 val effectiveSni = sniHost?.trim()?.takeIf { it.isNotEmpty() }
                     ?: settings?.customSni?.trim()?.takeIf { it.isNotEmpty() }
@@ -205,34 +216,38 @@ class FptnRepository(
                     ?: "SNI"
 
                 val nativeLimiter = kotlinx.coroutines.sync.Semaphore(permits = 4)
-                val nativeResults = coroutineScope {
-                    failedServers.map { server ->
-                        async {
-                            nativeLimiter.withPermit {
-                                val rtt = measureNativeHttpsPingCancellable(
-                                    server = server,
-                                    sniHost = effectiveSni,
-                                    censorshipStrategy = effectiveStrategy,
-                                    timeoutSec = 5,
-                                )
-                                server.id to rtt
+                val nativeResults = kotlinx.coroutines.withTimeoutOrNull(2_300L) {
+                    coroutineScope {
+                        fallbackTargets.map { server ->
+                            async {
+                                nativeLimiter.withPermit {
+                                    val rtt = measureNativeHttpsPingCancellable(
+                                        server = server,
+                                        sniHost = effectiveSni,
+                                        censorshipStrategy = effectiveStrategy,
+                                        timeoutSec = 2,
+                                    )
+                                    server.id to rtt
+                                }
                             }
-                        }
-                    }.awaitAll().toMap()
-                }
+                        }.awaitAll().toMap()
+                    }
+                }.orEmpty()
+                val stage2Now = System.currentTimeMillis()
+                val stage2Updates = LinkedHashMap<Long, Int?>()
                 for ((id, rtt) in nativeResults) {
                     if (rtt != null) {
                         mergedResults[id] = rtt
+                        if (id > 0L) {
+                            stage2Updates[id] = rtt
+                        }
                     }
+                }
+                if (stage2Updates.isNotEmpty()) {
+                    tokenDao.updateServerPings(stage2Updates, stage2Now)
                 }
             }
 
-            val now = System.currentTimeMillis()
-            for ((serverId, rtt) in mergedResults) {
-                if (serverId > 0L) {
-                    tokenDao.updateServerPing(serverId, rtt, now)
-                }
-            }
             mergedResults
         }
 
@@ -406,10 +421,15 @@ class FptnRepository(
         }
     }
 
-    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
+    suspend fun exportBackupJson(passphrase: String? = null): String = withContext(Dispatchers.IO) {
         val profiles = tokenDao.getAllProfilesWithServers().map { it.toDomain() }
         val settings = settingsDataStore.getCurrentSettings()
-        BackupCodec.encode(profiles, settings)
+        val pass = passphrase?.trim().orEmpty()
+        if (pass.isNotEmpty()) {
+            BackupCodec.encodeEncrypted(profiles, settings, pass)
+        } else {
+            BackupCodec.encode(profiles, settings, includeSensitiveSecrets = false)
+        }
     }
 
     suspend fun exportOfficialCompatibleBackupJson(): String = withContext(Dispatchers.IO) {
@@ -418,8 +438,16 @@ class FptnRepository(
         BackupCodec.encodeOfficialCompatible(profiles, settings)
     }
 
-    suspend fun importBackupJson(jsonText: String): Result<Pair<Int, BackupFormat>> = withContext(Dispatchers.IO) {
-        val decoded = BackupCodec.decode(jsonText).getOrElse { err ->
+    suspend fun importBackupJson(
+        jsonText: String,
+        passphrase: String? = null,
+    ): Result<Pair<Int, BackupFormat>> = withContext(Dispatchers.IO) {
+        val currentSettings = settingsDataStore.getCurrentSettings()
+        val decoded = BackupCodec.decode(
+            rawText = jsonText,
+            baseSettings = currentSettings,
+            passphrase = passphrase,
+        ).getOrElse { err ->
             return@withContext Result.failure(err)
         }
         var importedCount = 0

@@ -213,8 +213,8 @@ object CoatOfArmsRepository {
             try {
                 // Fast local disk-cache hydration on Dispatchers.IO (never blocks UI thread)
                 val existingFile = cacheFile(appCtx, norm)
-                if (existingFile.exists() && existingFile.length() > 128L) {
-                    val decoded = runCatching { BitmapFactory.decodeFile(existingFile.absolutePath) }.getOrNull()
+                if (existingFile.exists() && existingFile.length() in 129L..MAX_IMAGE_BYTES.toLong()) {
+                    val decoded = runCatching { decodeSampledBitmapFile(existingFile, MAX_BITMAP_DIM_PX) }.getOrNull()
                     if (decoded != null && decoded.width > 16 && decoded.height > 16) {
                         memoryCache.put(norm, decoded)
                         onCountryLoadedListener?.invoke(norm)
@@ -245,9 +245,9 @@ object CoatOfArmsRepository {
                         val attemptOk = runCatching {
                             client.newCall(req).execute().use { resp ->
                                 if (!resp.isSuccessful) return@use false
-                                val bytes = resp.body?.bytes() ?: return@use false
+                                val bytes = readBoundedBytes(resp.body, MAX_IMAGE_BYTES) ?: return@use false
                                 if (bytes.size < 128) return@use false
-                                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use false
+                                val bmp = decodeSampledBitmapBytes(bytes, MAX_BITMAP_DIM_PX) ?: return@use false
                                 if (bmp.width < 16 || bmp.height < 16) return@use false
                                 downloadedBytes = bytes
                                 decodedBmp = bmp
@@ -292,6 +292,56 @@ object CoatOfArmsRepository {
         return File(dir, "$normCode.png")
     }
 
+    private fun readBoundedBytes(body: okhttp3.ResponseBody?, maxBytes: Int): ByteArray? {
+        if (body == null) return null
+        if (body.contentLength() > maxBytes.toLong()) return null
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        body.byteStream().use { input ->
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun computeSampleSize(width: Int, height: Int, maxDimPx: Int): Int {
+        if (width <= 0 || height <= 0 || width > MAX_RAW_DIMENSION_PX || height > MAX_RAW_DIMENSION_PX) {
+            return -1
+        }
+        var sample = 1
+        while ((width / sample) > maxDimPx || (height / sample) > maxDimPx) {
+            sample *= 2
+        }
+        return sample
+    }
+
+    private fun decodeSampledBitmapBytes(bytes: ByteArray, maxDimPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
+        if (sample < 1) return null
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    private fun decodeSampledBitmapFile(file: File, maxDimPx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, maxDimPx)
+        if (sample < 1) return null
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return BitmapFactory.decodeFile(file.absolutePath, opts)
+    }
+
     private const val MAX_MEMORY_CACHE_ENTRIES = 32
     private const val FAIL_RETRY_COOLDOWN_MS = 45 * 1000L
+    private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
+    private const val MAX_BITMAP_DIM_PX = 512
+    private const val MAX_RAW_DIMENSION_PX = 4096
 }
