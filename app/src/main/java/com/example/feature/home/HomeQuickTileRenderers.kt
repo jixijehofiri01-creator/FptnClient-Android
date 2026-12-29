@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -60,8 +61,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import com.example.core.ui.components.UnifiedCard
+import com.example.core.ui.components.standardCardBorder
 import com.example.core.ui.effects.GlassTier
-import com.example.core.ui.effects.glassBorderStroke
 import com.example.core.ui.effects.glassContainerColor
 import com.example.core.ui.effects.glassSurfaceEffect
 import com.example.core.ui.localization.localizedName
@@ -763,47 +767,16 @@ private fun VpnHotspotQuickTile(
         else -> tr("Раздача выкл.", "Sharing off")
     }
 
-    val cs = MaterialTheme.colorScheme
-    val isPureOled = LocalIsOledTheme.current
-    val oledHotspotBorder = if (isPureOled) {
-        BorderStroke(
-            width = 1.dp,
-            color = if (isHotspotOn) cs.primary.copy(alpha = 0.42f) else cs.outlineVariant.copy(alpha = 0.55f),
-        )
-    } else {
-        null
-    }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(QUICK_TILE_HEIGHT)
-            .testTag("quick_vpn_hotspot_tile")
-            .glassSurfaceEffect(
-                cornerRadius = 28.dp,
-                tier = if (isHotspotOn) GlassTier.ELEVATED else GlassTier.CARD,
-                variantSeed = "quick_vpn_hotspot_tile".hashCode(),
-            )
-            .clickable { onOpenHotspotSettings() },
-        shape = MaterialTheme.shapes.large,
-        border = glassBorderStroke(tier = if (isHotspotOn) GlassTier.ELEVATED else GlassTier.CARD) ?: oledHotspotBorder,
-        colors = CardDefaults.cardColors(
-            containerColor = glassContainerColor(
-                if (isHotspotOn) {
-                    if (isPureOled) cs.primaryContainer.copy(alpha = 0.30f) else cs.secondaryContainer.copy(alpha = 0.72f)
-                } else {
-                    cs.surfaceContainerLow
-                },
-                tier = if (isHotspotOn) GlassTier.ELEVATED else GlassTier.CARD,
-            ),
-        ),
+    QuickTileCardShell(
+        testTag = "quick_vpn_hotspot_tile",
+        highlighted = isHotspotOn,
+        tier = if (isHotspotOn) GlassTier.ELEVATED else GlassTier.CARD,
+        isLocked = !isRootAvailable,
+        onClick = {
+            if (isRootAvailable) hotspotSheetOpen = true else onOpenHotspotSettings()
+        },
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .let { if (!isRootAvailable) it.alpha(0.65f) else it }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -825,6 +798,13 @@ private fun VpnHotspotQuickTile(
                         },
                         modifier = Modifier.size(22.dp),
                     )
+                    if (showLiveBadge && isHotspotOn) {
+                        Surface(
+                            modifier = Modifier.size(7.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.tertiary,
+                        ) {}
+                    }
                 }
                 Switch(
                     checked = isHotspotOn,
@@ -858,7 +838,6 @@ private fun VpnHotspotQuickTile(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
     }
 
     if (hotspotSheetOpen && isRootAvailable) {
@@ -954,20 +933,38 @@ private fun VpnHotspotQuickTile(
     }
 }
 
+/**
+ * Single shared quick-tile shell so every Home quick tile (hotspot, dropdown, toggle, nav, add)
+ * uses identical rounding, Glass effect, standardCardBorder, OLED contrast, and expressive press bounce.
+ */
 @Composable
-internal fun QuickAddPlaceholderTile(
-    availableCount: Int,
+private fun QuickTileCardShell(
+    testTag: String,
+    highlighted: Boolean = false,
+    tier: GlassTier = GlassTier.CARD,
+    isLocked: Boolean = false,
+    subtleContainer: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
+    val cs = MaterialTheme.colorScheme
+    val isPureOled = LocalIsOledTheme.current
+    val baseBg = when {
+        highlighted -> if (isPureOled) cs.primaryContainer.copy(alpha = 0.30f) else cs.secondaryContainer.copy(alpha = 0.70f)
+        subtleContainer -> cs.surfaceContainerLowest
+        else -> cs.surfaceContainerLow
+    }
     Card(
+        onClick = onClick,
         modifier = modifier
             .height(QUICK_TILE_HEIGHT)
-            .testTag("quick_add_module_tile")
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
+            .testTag(testTag)
+            .let { if (isLocked) it.alpha(0.58f) else it },
+        shape = RoundedCornerShape(if (highlighted) 22.dp else 26.dp),
+        border = standardCardBorder(selected = highlighted, tier = tier),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            containerColor = baseBg,
         ),
     ) {
         Column(
@@ -975,34 +972,49 @@ internal fun QuickAddPlaceholderTile(
                 .fillMaxSize()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
+            content = content,
+        )
+    }
+}
+
+@Composable
+internal fun QuickAddPlaceholderTile(
+    availableCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    QuickTileCardShell(
+        testTag = "quick_add_module_tile",
+        subtleContainer = true,
+        onClick = onClick,
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier.height(32.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Box(
-                modifier = Modifier.height(32.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Column {
-                Text(
-                    text = tr("Добавить модуль", "Add tile"),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = tr("Ещё доступно: $availableCount", "Available: $availableCount"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Column {
+            Text(
+                text = tr("Добавить модуль", "Add tile"),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = tr("Ещё доступно: $availableCount", "Available: $availableCount"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1013,19 +1025,14 @@ internal fun QuickAddPlaceholderBanner(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("quick_add_module_banner")
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    UnifiedCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        onClick = onClick,
+        modifier = modifier.testTag("quick_add_module_banner"),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1079,75 +1086,47 @@ private fun QuickDropdownTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tileInteraction = rememberExpressiveInteractionSource()
-    val tileShape = rememberExpressiveShape(
-        interactionSource = tileInteraction,
-        restingRadius = 28.dp,
-        pressedRadius = 16.dp,
-    )
-    val cs = MaterialTheme.colorScheme
-    val isPureOled = LocalIsOledTheme.current
-    val oledTileBorder = if (isPureOled) {
-        BorderStroke(width = 1.dp, color = cs.outlineVariant.copy(alpha = 0.55f))
-    } else {
-        null
-    }
-    Card(
-        modifier = modifier
-            .height(QUICK_TILE_HEIGHT)
-            .expressiveBounce(tileInteraction, pressedScale = 0.965f)
-            .testTag(testTag)
-            .glassSurfaceEffect(cornerRadius = 28.dp, tier = GlassTier.CARD, variantSeed = testTag.hashCode())
-            .clickable(interactionSource = tileInteraction, indication = null, onClick = onClick)
-            .let { if (isLocked) it.alpha(0.56f) else it },
-        shape = tileShape,
-        border = glassBorderStroke(tier = GlassTier.CARD) ?: oledTileBorder,
-        colors = CardDefaults.cardColors(
-            containerColor = glassContainerColor(cs.surfaceContainerLow, tier = GlassTier.CARD),
-        ),
+    QuickTileCardShell(
+        testTag = testTag,
+        isLocked = isLocked,
+        onClick = onClick,
+        modifier = modifier,
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .height(32.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isLocked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
-                Icon(
-                    imageVector = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = if (isLocked) tr("Заблокировано при активном VPN", "Locked while VPN is active") else null,
-                    tint = if (isLocked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(if (isLocked) 16.dp else 20.dp),
-                )
-            }
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isLocked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Icon(
+                imageVector = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (isLocked) tr("Заблокировано при активном VPN", "Locked while VPN is active") else null,
+                tint = if (isLocked) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(if (isLocked) 16.dp else 20.dp),
+            )
+        }
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1165,114 +1144,80 @@ private fun QuickToggleTile(
     onOpenSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val toggleTier = if (checked) GlassTier.ELEVATED else GlassTier.CARD
-    val tileInteraction = rememberExpressiveInteractionSource()
-    val tileShape = rememberExpressiveShape(
-        interactionSource = tileInteraction,
-        selected = checked,
-        restingRadius = 28.dp,
-        selectedRadius = 22.dp,
-        pressedRadius = 16.dp,
-    )
-    val cs = MaterialTheme.colorScheme
-    val isPureOled = LocalIsOledTheme.current
-    val oledToggleBorder = if (isPureOled) {
-        BorderStroke(
-            width = 1.dp,
-            color = if (checked) cs.primary.copy(alpha = 0.42f) else cs.outlineVariant.copy(alpha = 0.55f),
-        )
-    } else {
-        null
-    }
-    Card(
-        modifier = modifier
-            .height(QUICK_TILE_HEIGHT)
-            .expressiveBounce(tileInteraction, pressedScale = 0.965f)
-            .testTag(testTag)
-            .glassSurfaceEffect(cornerRadius = 28.dp, tier = toggleTier, variantSeed = testTag.hashCode())
-            .clickable(interactionSource = tileInteraction, indication = null) {
-                if (onOpenSettings != null) {
-                    onOpenSettings()
-                } else {
-                    onToggle(!checked)
-                }
+    QuickTileCardShell(
+        testTag = testTag,
+        highlighted = checked,
+        tier = if (checked) GlassTier.ELEVATED else GlassTier.CARD,
+        isLocked = isLocked,
+        onClick = {
+            if (!isLocked) {
+                if (onOpenSettings != null) onOpenSettings() else onToggle(!checked)
             }
-            .let { if (isLocked) it.alpha(0.56f) else it },
-        shape = tileShape,
-        border = glassBorderStroke(tier = toggleTier) ?: oledToggleBorder,
-        colors = CardDefaults.cardColors(
-            containerColor = glassContainerColor(
-                if (checked) {
-                    if (isPureOled) cs.primaryContainer.copy(alpha = 0.30f) else cs.secondaryContainer.copy(alpha = 0.7f)
-                } else {
-                    cs.surfaceContainerLow
-                },
-                tier = toggleTier,
-            ),
-        ),
+        },
+        modifier = modifier,
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .height(32.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = when {
-                            isLocked -> MaterialTheme.colorScheme.onSurfaceVariant
-                            checked -> MaterialTheme.colorScheme.onSecondaryContainer
-                            else -> MaterialTheme.colorScheme.primary
-                        },
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                if (isLocked) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = tr("Заблокировано при активном VPN", "Locked while VPN is active"),
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                } else {
-                    Switch(
-                        checked = checked,
-                        onCheckedChange = onToggle,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = 0.84f
-                            scaleY = 0.84f
-                        },
-                    )
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = when {
+                        isLocked -> MaterialTheme.colorScheme.onSurfaceVariant
+                        checked -> MaterialTheme.colorScheme.onSecondaryContainer
+                        else -> MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.size(22.dp),
+                )
+                if (showLiveBadge && checked && !isLocked) {
+                    Surface(
+                        modifier = Modifier.size(7.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    ) {}
                 }
             }
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (isLocked) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = tr("Заблокировано при активном VPN", "Locked while VPN is active"),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(18.dp),
                 )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            } else {
+                Switch(
+                    checked = checked,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = 0.84f
+                        scaleY = 0.84f
+                    },
                 )
             }
+        }
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1289,58 +1234,24 @@ private fun QuickNavTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val navTier = if (highlighted) GlassTier.ELEVATED else GlassTier.PILL
-    val tileInteraction = rememberExpressiveInteractionSource()
-    val tileShape = rememberExpressiveShape(
-        interactionSource = tileInteraction,
-        selected = highlighted,
-        restingRadius = 28.dp,
-        selectedRadius = 22.dp,
-        pressedRadius = 16.dp,
-    )
-    val cs = MaterialTheme.colorScheme
-    val isPureOled = LocalIsOledTheme.current
-    val oledNavBorder = if (isPureOled) {
-        BorderStroke(
-            width = 1.dp,
-            color = if (highlighted) cs.primary.copy(alpha = 0.42f) else cs.outlineVariant.copy(alpha = 0.55f),
-        )
-    } else {
-        null
-    }
-    Card(
-        modifier = modifier
-            .height(QUICK_TILE_HEIGHT)
-            .expressiveBounce(tileInteraction, pressedScale = 0.965f)
-            .testTag(testTag)
-            .glassSurfaceEffect(cornerRadius = 28.dp, tier = navTier, variantSeed = testTag.hashCode())
-            .clickable(interactionSource = tileInteraction, indication = null, onClick = onClick)
-            .let { if (isLocked) it.alpha(0.56f) else it },
-        shape = tileShape,
-        border = glassBorderStroke(tier = navTier) ?: oledNavBorder,
-        colors = CardDefaults.cardColors(
-            containerColor = glassContainerColor(
-                if (highlighted) {
-                    if (isPureOled) cs.primaryContainer.copy(alpha = 0.30f) else cs.secondaryContainer.copy(alpha = 0.65f)
-                } else {
-                    cs.surfaceContainerLow
-                },
-                tier = navTier,
-            ),
-        ),
+    QuickTileCardShell(
+        testTag = testTag,
+        highlighted = highlighted,
+        tier = if (highlighted) GlassTier.ELEVATED else GlassTier.PILL,
+        isLocked = isLocked,
+        onClick = onClick,
+        modifier = modifier,
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                .fillMaxWidth()
+                .height(32.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(32.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
                     imageVector = icon,
@@ -1348,31 +1259,38 @@ private fun QuickNavTile(
                     tint = if (isLocked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
                 )
-                if (isLocked) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = tr("Заблокировано при активном VPN", "Locked while VPN is active"),
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(16.dp),
-                    )
+                if (showLiveBadge && highlighted && !isLocked) {
+                    Surface(
+                        modifier = Modifier.size(7.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    ) {}
                 }
             }
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (isLocked) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = tr("Заблокировано при активном VPN", "Locked while VPN is active"),
+                    tint = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.size(16.dp),
                 )
             }
+        }
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -8,11 +8,13 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -30,16 +33,13 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ForkRight
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,9 +53,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.core.config.FptnConstants
 import com.example.core.clipboard.ClipboardHelper
+import com.example.core.config.FptnConstants
 import com.example.core.haptics.HapticEngine
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedBannerTone
+import com.example.core.ui.components.UnifiedButtonStyle
+import com.example.core.ui.components.UnifiedCard
+import com.example.core.ui.components.UnifiedInfoBanner
+import com.example.core.ui.theme.expressiveBounce
+import com.example.core.ui.theme.rememberExpressiveInteractionSource
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 
@@ -75,7 +82,11 @@ fun ShareScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val qrBitmap = remember { generateQrBitmap(FPTN_FORK_GITHUB_URL, sizePx = 512) }
+    val qrBitmap by androidx.compose.runtime.produceState<Bitmap?>(initialValue = null, key1 = FPTN_FORK_GITHUB_URL) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            generateQrBitmap(FPTN_FORK_GITHUB_URL, sizePx = 512)
+        }
+    }
 
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
@@ -86,77 +97,33 @@ fun ShareScreen(
         val isTwoPane = maxWidth >= 600.dp
 
         val forkNoticeCard: @Composable () -> Unit = {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("share_fork_notice_card"),
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                ),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ForkRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(22.dp),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.share_fork_badge),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        Text(
-                            text = stringResource(R.string.share_fork_notice),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
-                        )
-                        Text(
-                            text = stringResource(R.string.share_license_notice),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.testTag("share_license_notice_text"),
-                        )
-                    }
-                }
-            }
+            UnifiedInfoBanner(
+                icon = Icons.Rounded.ForkRight,
+                title = stringResource(R.string.share_fork_badge),
+                subtitle = stringResource(R.string.share_fork_notice),
+                monoDetail = stringResource(R.string.share_license_notice),
+                tone = UnifiedBannerTone.INFO,
+                modifier = Modifier.testTag("share_fork_notice_card"),
+            )
         }
 
         val qrCard: @Composable () -> Unit = {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
+            UnifiedCard(
+                contentPadding = PaddingValues(24.dp),
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (qrBitmap != null) {
+                    val bitmap = qrBitmap
+                    if (bitmap != null) {
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = Color.White,
                             tonalElevation = 2.dp,
                         ) {
                             Image(
-                                bitmap = qrBitmap.asImageBitmap(),
+                                bitmap = bitmap.asImageBitmap(),
                                 contentDescription = stringResource(R.string.share_qr_caption),
                                 modifier = Modifier
                                     .size(if (isTwoPane) 220.dp else 204.dp)
@@ -179,23 +146,24 @@ fun ShareScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        OutlinedButton(
+                        UnifiedActionButton(
+                            label = stringResource(R.string.share_copy_link),
+                            icon = Icons.Rounded.ContentCopy,
+                            style = UnifiedButtonStyle.OUTLINED,
+                            testTag = "share_copy_link_button",
                             onClick = {
                                 hapticEngine.performConfirm(view)
                                 ClipboardHelper.copyText(context, "FPTN VPN", FPTN_FORK_GITHUB_URL)
                                 onShowMessage(context.getString(R.string.share_link_copied, FPTN_FORK_GITHUB_URL))
                             },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("share_copy_link_button"),
-                        ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.share_copy_link), maxLines = 1)
-                        }
+                            modifier = Modifier.weight(1f),
+                        )
 
-                        Button(
+                        UnifiedActionButton(
+                            label = stringResource(R.string.share_system_share),
+                            icon = Icons.Rounded.Share,
+                            style = UnifiedButtonStyle.PRIMARY,
+                            testTag = "share_system_button",
                             onClick = {
                                 hapticEngine.performConfirm(view)
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -211,80 +179,62 @@ fun ShareScreen(
                                     )
                                 }
                             },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("share_system_button"),
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.share_system_share), maxLines = 1)
-                        }
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
         }
 
         val officialLinksCard: @Composable () -> Unit = {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ),
+            UnifiedCard(
+                contentPadding = PaddingValues(16.dp),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    ShareLinkButton(
-                        icon = Icons.Rounded.ForkRight,
-                        label = stringResource(R.string.share_fork_github_repo),
-                        testTag = "share_fork_github_button",
-                        onClick = {
-                            hapticEngine.performSegmentTick(view)
-                            openExternalUrl(context, FPTN_FORK_GITHUB_URL)
-                        },
-                    )
-                    ShareLinkButton(
-                        icon = Icons.Rounded.Download,
-                        label = stringResource(R.string.share_fork_releases),
-                        testTag = "share_fork_releases_button",
-                        onClick = {
-                            hapticEngine.performSegmentTick(view)
-                            openExternalUrl(context, FPTN_FORK_RELEASES_URL)
-                        },
-                    )
-                    ShareLinkButton(
-                        icon = Icons.AutoMirrored.Rounded.Send,
-                        label = stringResource(R.string.share_telegram_bot),
-                        testTag = "share_telegram_button",
-                        onClick = {
-                            hapticEngine.performSegmentTick(view)
-                            openExternalUrl(context, FPTN_BOT_URL)
-                        },
-                    )
-                    ShareLinkButton(
-                        icon = Icons.Rounded.Code,
-                        label = stringResource(R.string.share_github_repo),
-                        testTag = "share_github_button",
-                        onClick = {
-                            hapticEngine.performSegmentTick(view)
-                            openExternalUrl(context, FPTN_GITHUB_URL)
-                        },
-                    )
-                    ShareLinkButton(
-                        icon = Icons.Rounded.Language,
-                        label = stringResource(R.string.share_official_site),
-                        testTag = "share_site_button",
-                        onClick = {
-                            hapticEngine.performSegmentTick(view)
-                            openExternalUrl(context, FPTN_SITE_URL)
-                        },
-                    )
-                }
+                ShareLinkButton(
+                    icon = Icons.Rounded.ForkRight,
+                    label = stringResource(R.string.share_fork_github_repo),
+                    testTag = "share_fork_github_button",
+                    onClick = {
+                        hapticEngine.performSegmentTick(view)
+                        openExternalUrl(context, FPTN_FORK_GITHUB_URL)
+                    },
+                )
+                ShareLinkButton(
+                    icon = Icons.Rounded.Download,
+                    label = stringResource(R.string.share_fork_releases),
+                    testTag = "share_fork_releases_button",
+                    onClick = {
+                        hapticEngine.performSegmentTick(view)
+                        openExternalUrl(context, FPTN_FORK_RELEASES_URL)
+                    },
+                )
+                ShareLinkButton(
+                    icon = Icons.AutoMirrored.Rounded.Send,
+                    label = stringResource(R.string.share_telegram_bot),
+                    testTag = "share_telegram_button",
+                    onClick = {
+                        hapticEngine.performSegmentTick(view)
+                        openExternalUrl(context, FPTN_BOT_URL)
+                    },
+                )
+                ShareLinkButton(
+                    icon = Icons.Rounded.Code,
+                    label = stringResource(R.string.share_github_repo),
+                    testTag = "share_github_button",
+                    onClick = {
+                        hapticEngine.performSegmentTick(view)
+                        openExternalUrl(context, FPTN_GITHUB_URL)
+                    },
+                )
+                ShareLinkButton(
+                    icon = Icons.Rounded.Language,
+                    label = stringResource(R.string.share_official_site),
+                    testTag = "share_site_button",
+                    onClick = {
+                        hapticEngine.performSegmentTick(view)
+                        openExternalUrl(context, FPTN_SITE_URL)
+                    },
+                )
             }
         }
 
@@ -350,11 +300,16 @@ private fun ShareLinkButton(
     testTag: String,
     onClick: () -> Unit,
 ) {
+    val interaction = rememberExpressiveInteractionSource()
     FilledTonalButton(
         onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        interactionSource = interaction,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(50.dp)
+            .heightIn(min = 50.dp)
+            .expressiveBounce(interaction, pressedScale = 0.97f)
             .testTag(testTag),
     ) {
         Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(20.dp))

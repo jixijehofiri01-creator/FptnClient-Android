@@ -74,8 +74,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -87,11 +90,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Sync
 import com.example.R
 import com.example.core.haptics.HapticEngine
 import com.example.core.ui.components.SettingsCardGroup
 import com.example.core.ui.components.SettingsDivider
 import com.example.core.ui.components.SettingsSectionHeader
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedBannerTone
+import com.example.core.ui.components.UnifiedButtonStyle
+import com.example.core.ui.components.UnifiedInfoBanner
+import com.example.core.ui.components.UnifiedPopupDialog
 import com.example.core.ui.localization.tr
 import com.example.domain.model.BypassMethod
 import com.example.domain.model.DnsMode
@@ -130,6 +139,7 @@ fun OriginalFptnBypassScreen(
     settings: VpnSettings,
     sniCatalogCount: Int,
     sniScanProgress: SniScanProgress,
+    isVpnActive: Boolean = false,
     hapticEngine: HapticEngine,
     onSelectConnectionStrategy: (SlidingTunnelMode) -> Unit,
     onSelectBypassMethod: (BypassMethod) -> Unit,
@@ -142,6 +152,7 @@ fun OriginalFptnBypassScreen(
 ) {
     val view = LocalView.current
     val isScanning = sniScanProgress.isScanning
+    val controlsEnabled = !isScanning && !isVpnActive
     var strategyMenuExpanded by remember { mutableStateOf(false) }
     var spoofingMenuExpanded by remember { mutableStateOf(false) }
     var showEditSniDialog by remember { mutableStateOf(false) }
@@ -192,6 +203,13 @@ fun OriginalFptnBypassScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isVpnActive) {
+                item(key = "orig_bypass_locked_banner") {
+                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+                        OrigVpnLockedBanner()
+                    }
+                }
+            }
             // 1. Connection strategy card (exact upstream: single rolling / dual / triple)
             item(key = "orig_bypass_strategy") {
                 Column(
@@ -207,16 +225,16 @@ fun OriginalFptnBypassScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             ExposedDropdownMenuBox(
-                                expanded = strategyMenuExpanded && !isScanning,
+                                expanded = strategyMenuExpanded && controlsEnabled,
                                 onExpandedChange = {
-                                    if (!isScanning) strategyMenuExpanded = !strategyMenuExpanded
+                                    if (controlsEnabled) strategyMenuExpanded = !strategyMenuExpanded
                                 },
                             ) {
                                 OutlinedTextField(
                                     value = settings.slidingTunnelMode.title,
                                     onValueChange = {},
                                     readOnly = true,
-                                    enabled = !isScanning,
+                                    enabled = controlsEnabled,
                                     label = { Text(tr("Стратегия подключения", "Connection strategy")) },
                                     trailingIcon = {
                                         ExposedDropdownMenuDefaults.TrailingIcon(
@@ -229,7 +247,7 @@ fun OriginalFptnBypassScreen(
                                         .testTag("orig_bypass_strategy_dropdown"),
                                 )
                                 ExposedDropdownMenu(
-                                    expanded = strategyMenuExpanded && !isScanning,
+                                    expanded = strategyMenuExpanded && controlsEnabled,
                                     onDismissRequest = { strategyMenuExpanded = false },
                                 ) {
                                     SlidingTunnelMode.entries.forEach { mode ->
@@ -281,7 +299,7 @@ fun OriginalFptnBypassScreen(
                                     "TLS handshake obfuscation",
                                 ),
                                 selected = settings.bypassMethod == BypassMethod.TLS_OBFUSCATION,
-                                enabled = !isScanning,
+                                enabled = controlsEnabled,
                                 testTag = "orig_bypass_tls_radio",
                                 onSelect = {
                                     hapticEngine.performSegmentTick(view)
@@ -296,7 +314,7 @@ fun OriginalFptnBypassScreen(
                                     "Camouflage as a legitimate domain and browser fingerprint",
                                 ),
                                 selected = settings.bypassMethod == BypassMethod.SNI_REALITY,
-                                enabled = !isScanning,
+                                enabled = controlsEnabled,
                                 testTag = "orig_bypass_sni_radio",
                                 onSelect = {
                                     hapticEngine.performSegmentTick(view)
@@ -312,16 +330,16 @@ fun OriginalFptnBypassScreen(
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                 ) {
                                     ExposedDropdownMenuBox(
-                                        expanded = spoofingMenuExpanded && !isScanning,
+                                        expanded = spoofingMenuExpanded && controlsEnabled,
                                         onExpandedChange = {
-                                            if (!isScanning) spoofingMenuExpanded = !spoofingMenuExpanded
+                                            if (controlsEnabled) spoofingMenuExpanded = !spoofingMenuExpanded
                                         },
                                     ) {
                                         OutlinedTextField(
                                             value = settings.sniSpoofingMode.title,
                                             onValueChange = {},
                                             readOnly = true,
-                                            enabled = !isScanning,
+                                            enabled = controlsEnabled,
                                             label = { Text(tr("Отпечаток SNI", "SNI fingerprint")) },
                                             trailingIcon = {
                                                 ExposedDropdownMenuDefaults.TrailingIcon(
@@ -334,7 +352,7 @@ fun OriginalFptnBypassScreen(
                                                 .testTag("orig_bypass_spoofing_dropdown"),
                                         )
                                         ExposedDropdownMenu(
-                                            expanded = spoofingMenuExpanded && !isScanning,
+                                            expanded = spoofingMenuExpanded && controlsEnabled,
                                             onDismissRequest = { spoofingMenuExpanded = false },
                                         ) {
                                             SniSpoofingMode.entries.forEach { mode ->
@@ -372,7 +390,7 @@ fun OriginalFptnBypassScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 56.dp)
-                                        .clickable(enabled = !isScanning) {
+                                        .clickable(enabled = controlsEnabled) {
                                             hapticEngine.performNavigationClick(view)
                                             showEditSniDialog = true
                                         }
@@ -474,43 +492,30 @@ fun OriginalFptnBypassScreen(
                                 }
 
                                 if (isScanning) {
-                                    OutlinedButton(
+                                    UnifiedActionButton(
+                                        label = tr("Остановить проверку", "Stop checking"),
+                                        icon = Icons.Rounded.Stop,
+                                        style = UnifiedButtonStyle.OUTLINED,
+                                        testTag = "orig_bypass_stop_scan_button",
                                         onClick = {
                                             hapticEngine.performDestructiveAction(view)
                                             onStopSniAutoScan()
                                         },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("orig_bypass_stop_scan_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Stop,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(tr("Остановить проверку", "Stop checking"))
-                                    }
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
                                 } else {
-                                    Button(
+                                    UnifiedActionButton(
+                                        label = tr("Автоподбор SNI", "Auto-select SNI"),
+                                        icon = Icons.Rounded.Security,
+                                        style = UnifiedButtonStyle.PRIMARY,
+                                        enabled = !isVpnActive,
+                                        testTag = "orig_bypass_start_scan_button",
                                         onClick = {
                                             hapticEngine.performNavigationClick(view)
                                             onStartSniAutoScan()
                                         },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .testTag("orig_bypass_start_scan_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Security,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(tr("Автоподбор SNI", "Auto-select SNI"))
-                                    }
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
                                 }
                             }
                         }
@@ -522,55 +527,46 @@ fun OriginalFptnBypassScreen(
 
     if (showEditSniDialog) {
         var draft by remember(settings.customSni) { mutableStateOf(settings.customSni) }
-        AlertDialog(
-            onDismissRequest = { showEditSniDialog = false },
-            title = { Text(tr("Ваш текущий SNI", "Your current SNI")) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it.trim() },
-                        singleLine = true,
-                        label = { Text("SNI") },
-                        placeholder = { Text(VpnSettings.DEFAULT_SNI_DOMAIN) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    TextButton(
-                        onClick = {
-                            hapticEngine.performSegmentTick(view)
-                            onResetDefaultSni()
-                            showEditSniDialog = false
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RestartAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(tr("Сбросить по умолчанию", "Reset to default"))
-                    }
+        UnifiedPopupDialog(
+            title = tr("Ваш текущий SNI", "Your current SNI"),
+            icon = Icons.Rounded.Public,
+            confirmLabel = tr("Сохранить", "Save"),
+            dismissLabel = tr("Отмена", "Cancel"),
+            onDismiss = { showEditSniDialog = false },
+            onConfirm = {
+                val cleaned = draft.trim()
+                if (cleaned.isNotEmpty()) {
+                    onUpdateCustomSni(cleaned)
                 }
+                showEditSniDialog = false
             },
-            confirmButton = {
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it.trim() },
+                    singleLine = true,
+                    label = { Text("SNI") },
+                    placeholder = { Text(VpnSettings.DEFAULT_SNI_DOMAIN) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 TextButton(
                     onClick = {
-                        val cleaned = draft.trim()
-                        if (cleaned.isNotEmpty()) {
-                            onUpdateCustomSni(cleaned)
-                        }
+                        hapticEngine.performSegmentTick(view)
+                        onResetDefaultSni()
                         showEditSniDialog = false
                     },
                 ) {
-                    Text(tr("Сохранить", "Save"))
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(tr("Сбросить по умолчанию", "Reset to default"))
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditSniDialog = false }) {
-                    Text(tr("Отмена", "Cancel"))
-                }
-            },
-        )
+            }
+        }
     }
 }
 
@@ -584,6 +580,7 @@ fun OriginalFptnPerAppScreen(
     settings: VpnSettings,
     installedApps: List<InstalledAppInfo>,
     isLoadingApps: Boolean,
+    isVpnActive: Boolean = false,
     hapticEngine: HapticEngine,
     onLoadInstalledApps: () -> Unit,
     onSetSplitTunnelDomainsEnabled: (Boolean) -> Unit,
@@ -602,16 +599,18 @@ fun OriginalFptnPerAppScreen(
         onLoadInstalledApps()
     }
 
-    val systemPackages = remember(installedApps, context) {
-        val pm = context.packageManager
-        installedApps.mapNotNull { info ->
-            val isSystem = runCatching {
-                val appInfo = pm.getApplicationInfo(info.packageName, 0)
-                (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
-                    (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
-            }.getOrDefault(false)
-            if (isSystem) info.packageName else null
-        }.toSet()
+    val systemPackages by produceState<Set<String>>(initialValue = emptySet(), key1 = installedApps, key2 = context) {
+        value = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            installedApps.mapNotNull { info ->
+                val isSystem = runCatching {
+                    val appInfo = pm.getApplicationInfo(info.packageName, 0)
+                    (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                        (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+                }.getOrDefault(false)
+                if (isSystem) info.packageName else null
+            }.toSet()
+        }
     }
 
     val filteredApps = remember(installedApps, settings.selectedPackages, searchQuery, showSystemApps, systemPackages) {
@@ -668,6 +667,13 @@ fun OriginalFptnPerAppScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isVpnActive) {
+                item(key = "orig_perapp_locked_banner") {
+                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+                        OrigVpnLockedBanner()
+                    }
+                }
+            }
             // 1. Split tunnel domains card (exact upstream top card)
             item(key = "orig_perapp_domains") {
                 Column(
@@ -684,46 +690,34 @@ fun OriginalFptnPerAppScreen(
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = tr(
-                                            "Обходить VPN для доменов исключений",
-                                            "Bypass VPN for excluded domains",
-                                        ),
-                                        style = MaterialTheme.typography.titleSmall,
-                                    )
-                                    Text(
-                                        text = tr(
-                                            "Собственных доменов: ${settings.customDirectDomains.size}",
-                                            "Custom domains: ${settings.customDirectDomains.size}",
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Switch(
-                                    checked = settings.smartRfRouting,
-                                    onCheckedChange = { enabled ->
-                                        hapticEngine.performToggle(view, enabled)
-                                        onSetSplitTunnelDomainsEnabled(enabled)
-                                    },
-                                    modifier = Modifier.testTag("orig_perapp_domains_switch"),
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = tr(
+                                        "Обходить VPN для доменов исключений (активно всегда)",
+                                        "Bypass VPN for excluded domains (always active)",
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = tr(
+                                        "Собственных доменов напрямую: ${settings.customDirectDomains.size}",
+                                        "Custom direct domains: ${settings.customDirectDomains.size}",
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(
+                            UnifiedActionButton(
+                                label = tr("Редактировать список доменов", "Edit domain list"),
+                                style = UnifiedButtonStyle.TONAL,
+                                enabled = !isVpnActive,
+                                testTag = "orig_perapp_edit_domains_button",
                                 onClick = {
                                     hapticEngine.performNavigationClick(view)
                                     showDomainsDialog = true
                                 },
-                                modifier = Modifier.testTag("orig_perapp_edit_domains_button"),
-                            ) {
-                                Text(tr("Редактировать список доменов", "Edit domain list"))
-                            }
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
@@ -752,6 +746,7 @@ fun OriginalFptnPerAppScreen(
                                     "Use VPN for all apps (default)",
                                 ),
                                 selected = settings.splitTunnelMode == SplitTunnelMode.ALL_APPS,
+                                enabled = !isVpnActive,
                                 testTag = "orig_perapp_all_radio",
                                 onSelect = {
                                     hapticEngine.performSegmentTick(view)
@@ -766,6 +761,7 @@ fun OriginalFptnPerAppScreen(
                                     "Only selected apps will use VPN",
                                 ),
                                 selected = settings.splitTunnelMode == SplitTunnelMode.INCLUDE_SELECTED,
+                                enabled = !isVpnActive,
                                 testTag = "orig_perapp_include_radio",
                                 onSelect = {
                                     hapticEngine.performSegmentTick(view)
@@ -780,6 +776,7 @@ fun OriginalFptnPerAppScreen(
                                     "Selected apps will bypass VPN",
                                 ),
                                 selected = settings.splitTunnelMode == SplitTunnelMode.EXCLUDE_SELECTED,
+                                enabled = !isVpnActive,
                                 testTag = "orig_perapp_exclude_radio",
                                 onSelect = {
                                     hapticEngine.performSegmentTick(view)
@@ -870,7 +867,7 @@ fun OriginalFptnPerAppScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 56.dp)
-                                    .clickable(enabled = settings.splitTunnelMode != SplitTunnelMode.ALL_APPS) {
+                                    .clickable(enabled = !isVpnActive && settings.splitTunnelMode != SplitTunnelMode.ALL_APPS) {
                                         hapticEngine.performToggle(view, !checked)
                                         onTogglePackage(app.packageName)
                                     }
@@ -895,7 +892,7 @@ fun OriginalFptnPerAppScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Switch(
                                     checked = checked,
-                                    enabled = settings.splitTunnelMode != SplitTunnelMode.ALL_APPS,
+                                    enabled = !isVpnActive && settings.splitTunnelMode != SplitTunnelMode.ALL_APPS,
                                     onCheckedChange = {
                                         hapticEngine.performToggle(view, it)
                                         onTogglePackage(app.packageName)
@@ -913,39 +910,29 @@ fun OriginalFptnPerAppScreen(
         var text by remember(settings.customDirectDomains) {
             mutableStateOf(settings.customDirectDomains.sorted().joinToString("\n"))
         }
-        AlertDialog(
-            onDismissRequest = { showDomainsDialog = false },
-            title = { Text(tr("Список доменов", "Domain list")) },
-            text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text("example.com\ngosuslugi.ru") },
-                    minLines = 5,
-                    maxLines = 10,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        UnifiedPopupDialog(
+            title = tr("Список доменов", "Domain list"),
+            confirmLabel = tr("Сохранить", "Save"),
+            dismissLabel = tr("Отмена", "Cancel"),
+            onDismiss = { showDomainsDialog = false },
+            onConfirm = {
+                val parsed = text.lines()
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+                onSaveDirectDomains(parsed)
+                showDomainsDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val parsed = text.lines()
-                            .map { it.trim().lowercase() }
-                            .filter { it.isNotEmpty() }
-                            .toSet()
-                        onSaveDirectDomains(parsed)
-                        showDomainsDialog = false
-                    },
-                ) {
-                    Text(tr("Сохранить", "Save"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDomainsDialog = false }) {
-                    Text(tr("Отмена", "Cancel"))
-                }
-            },
-        )
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("example.com\ngosuslugi.ru") },
+                minLines = 5,
+                maxLines = 10,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -957,6 +944,7 @@ fun OriginalFptnPerAppScreen(
 @Composable
 fun OriginalFptnExperimentalScreen(
     settings: VpnSettings,
+    isVpnActive: Boolean = false,
     hapticEngine: HapticEngine,
     onSetBlockAdsDns: (Boolean) -> Unit,
     onSetDomainBlacklistEnabled: (Boolean) -> Unit,
@@ -1037,6 +1025,13 @@ fun OriginalFptnExperimentalScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (isVpnActive) {
+                item(key = "orig_exp_locked_banner") {
+                    Box(modifier = Modifier.fillMaxWidth().widthIn(max = 600.dp)) {
+                        OrigVpnLockedBanner()
+                    }
+                }
+            }
             // 1. Orientation
             item(key = "orig_exp_orientation") {
                 OrigExpCard(title = tr("Ориентация экрана", "Screen orientation")) {
@@ -1069,6 +1064,7 @@ fun OriginalFptnExperimentalScreen(
                     OrigExpSwitchRow(
                         label = tr("Включить блокировку рекламы", "Enable ad blocking"),
                         checked = settings.blockAdsDns,
+                        enabled = !isVpnActive,
                         testTag = "orig_exp_adblock_switch",
                         onCheckedChange = { enabled ->
                             hapticEngine.performToggle(view, enabled)
@@ -1078,37 +1074,28 @@ fun OriginalFptnExperimentalScreen(
                 }
             }
 
-            // 3. Domain blacklist / split routing exclusions
+            // 3. Force-VPN domains list (distinct from Per-App direct bypass domains)
             item(key = "orig_exp_blacklist") {
                 OrigExpCard(
-                    title = tr("Чёрный список доменов", "Domain blacklist"),
+                    title = tr("Домены принудительно через VPN", "Force-VPN domains"),
                     description = tr(
-                        "Исключать выбранные домены из туннелирования или направлять напрямую.",
-                        "Exclude specified domains from tunneling.",
+                        "Направлять указанные домены строго через VPN (кроме защищённых РФ-доменов).",
+                        "Always route specified domains through VPN (except protected RU domains).",
                     ),
                 ) {
-                    OrigExpSwitchRow(
-                        label = tr("Использовать список доменов", "Enable domain list"),
-                        checked = settings.smartRfRouting,
-                        testTag = "orig_exp_blacklist_switch",
-                        onCheckedChange = { enabled ->
-                            hapticEngine.performToggle(view, enabled)
-                            onSetDomainBlacklistEnabled(enabled)
-                        },
-                    )
-                    TextButton(
+                    UnifiedActionButton(
+                        label = tr(
+                            "Редактировать VPN-домены (${settings.customVpnDomains.size})",
+                            "Edit VPN domains (${settings.customVpnDomains.size})",
+                        ),
+                        style = UnifiedButtonStyle.TONAL,
+                        enabled = !isVpnActive,
                         onClick = {
                             hapticEngine.performNavigationClick(view)
                             showBlacklistDialog = true
                         },
-                    ) {
-                        Text(
-                            tr(
-                                "Редактировать домены (${settings.customDirectDomains.size})",
-                                "Edit domains (${settings.customDirectDomains.size})",
-                            ),
-                        )
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 
@@ -1124,6 +1111,7 @@ fun OriginalFptnExperimentalScreen(
                     OrigExpSwitchRow(
                         label = tr("Использовать свой DNS (IPv4)", "Use custom DNS (IPv4)"),
                         checked = customDnsEnabled,
+                        enabled = !isVpnActive,
                         testTag = "orig_exp_custom_dns_switch",
                         onCheckedChange = { enabled ->
                             hapticEngine.performToggle(view, enabled)
@@ -1140,6 +1128,7 @@ fun OriginalFptnExperimentalScreen(
                                     onUpdateCustomDnsIpv4(filtered)
                                 }
                             },
+                            enabled = !isVpnActive,
                             singleLine = true,
                             placeholder = { Text("1.1.1.1") },
                             isError = customDnsInput.isNotEmpty() && !customDnsValid,
@@ -1194,6 +1183,7 @@ fun OriginalFptnExperimentalScreen(
                     OrigExpSwitchRow(
                         label = tr("Автоматически переходить на резервный сервер", "Auto-fallback to another server"),
                         checked = settings.autoFailoverServer,
+                        enabled = !isVpnActive,
                         testTag = "orig_exp_fallback_switch",
                         onCheckedChange = { enabled ->
                             hapticEngine.performToggle(view, enabled)
@@ -1215,6 +1205,7 @@ fun OriginalFptnExperimentalScreen(
                     )
                     Slider(
                         value = attemptsSlider,
+                        enabled = !isVpnActive,
                         onValueChange = {
                             attemptsSlider = it
                             val chosen = ORIG_ATTEMPTS_VALUES[it.roundToInt().coerceIn(0, ORIG_ATTEMPTS_VALUES.lastIndex)]
@@ -1230,6 +1221,7 @@ fun OriginalFptnExperimentalScreen(
                     )
                     Slider(
                         value = delaySlider,
+                        enabled = !isVpnActive,
                         onValueChange = {
                             delaySlider = it
                             onUpdateReconnectDelaySec(it.roundToInt().coerceIn(0, 4) + 1)
@@ -1246,6 +1238,7 @@ fun OriginalFptnExperimentalScreen(
                     OrigExpSwitchRow(
                         label = tr("Переподключаться при смене сети или IP", "Reconnect on network type or IP change"),
                         checked = settings.reconnectOnNetworkChange,
+                        enabled = !isVpnActive,
                         testTag = "orig_exp_reconnect_net_switch",
                         onCheckedChange = { enabled ->
                             hapticEngine.performToggle(view, enabled)
@@ -1267,6 +1260,7 @@ fun OriginalFptnExperimentalScreen(
                     OrigExpSwitchRow(
                         label = tr("Включить Kill Switch", "Enable Kill Switch"),
                         checked = settings.enableKillSwitch,
+                        enabled = !isVpnActive,
                         testTag = "orig_exp_killswitch_switch",
                         onCheckedChange = { enabled ->
                             hapticEngine.performToggle(view, enabled)
@@ -1281,7 +1275,10 @@ fun OriginalFptnExperimentalScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    TextButton(
+                    UnifiedActionButton(
+                        label = tr("Открыть системные настройки VPN", "Open system VPN settings"),
+                        style = UnifiedButtonStyle.OUTLINED,
+                        testTag = "orig_exp_system_vpn_button",
                         onClick = {
                             hapticEngine.performNavigationClick(view)
                             runCatching {
@@ -1290,10 +1287,8 @@ fun OriginalFptnExperimentalScreen(
                                 )
                             }
                         },
-                        modifier = Modifier.testTag("orig_exp_system_vpn_button"),
-                    ) {
-                        Text(tr("Открыть системные настройки VPN", "Open system VPN settings"))
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 
@@ -1307,8 +1302,12 @@ fun OriginalFptnExperimentalScreen(
                             "Add an FPTN tile to the Quick Settings shade for one-tap toggle.",
                         ),
                     ) {
-                        FilledTonalButton(
+                        UnifiedActionButton(
+                            label = tr("Добавить плитку в шторку", "Add Quick Settings tile"),
+                            icon = Icons.Rounded.AddBox,
+                            style = UnifiedButtonStyle.TONAL,
                             enabled = tileButtonEnabled,
+                            testTag = "orig_exp_add_tile_button",
                             onClick = {
                                 hapticEngine.performNavigationClick(view)
                                 tileButtonEnabled = false
@@ -1346,19 +1345,8 @@ fun OriginalFptnExperimentalScreen(
                                     tileButtonEnabled = true
                                 }
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("orig_exp_add_tile_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AddBox,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(tr("Добавить плитку в шторку", "Add Quick Settings tile"))
-                        }
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -1372,68 +1360,50 @@ fun OriginalFptnExperimentalScreen(
                         .padding(vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    TextButton(
+                    UnifiedActionButton(
+                        label = tr("Сбросить настройки по умолчанию", "Reset to default"),
+                        icon = Icons.Rounded.RestartAlt,
+                        style = UnifiedButtonStyle.OUTLINED,
+                        enabled = !isVpnActive,
+                        testTag = "orig_exp_reset_defaults_button",
                         onClick = {
                             hapticEngine.performDestructiveAction(view)
                             onResetExperimentalDefaults()
                         },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("orig_exp_reset_defaults_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.RestartAlt,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = tr("Сбросить настройки по умолчанию", "Reset to default"),
-                            textDecoration = TextDecoration.Underline,
-                        )
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
     }
 
     if (showBlacklistDialog) {
-        var text by remember(settings.customDirectDomains) {
-            mutableStateOf(settings.customDirectDomains.sorted().joinToString("\n"))
+        var text by remember(settings.customVpnDomains) {
+            mutableStateOf(settings.customVpnDomains.sorted().joinToString("\n"))
         }
-        AlertDialog(
-            onDismissRequest = { showBlacklistDialog = false },
-            title = { Text(tr("Чёрный список доменов", "Domain blacklist")) },
-            text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    placeholder = { Text("example.com") },
-                    minLines = 5,
-                    maxLines = 10,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        UnifiedPopupDialog(
+            title = tr("Домены принудительно через VPN", "Force-VPN domains"),
+            confirmLabel = tr("Сохранить", "Save"),
+            dismissLabel = tr("Отмена", "Cancel"),
+            onDismiss = { showBlacklistDialog = false },
+            onConfirm = {
+                val parsed = text.lines()
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotEmpty() }
+                    .toSet()
+                onSaveDomainBlacklist(parsed)
+                showBlacklistDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val parsed = text.lines()
-                            .map { it.trim().lowercase() }
-                            .filter { it.isNotEmpty() }
-                            .toSet()
-                        onSaveDomainBlacklist(parsed)
-                        showBlacklistDialog = false
-                    },
-                ) {
-                    Text(tr("Сохранить", "Save"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBlacklistDialog = false }) {
-                    Text(tr("Отмена", "Cancel"))
-                }
-            },
-        )
+        ) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = { Text("example.com") },
+                minLines = 5,
+                maxLines = 10,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -1519,29 +1489,44 @@ private fun OrigExpCard(
 }
 
 @Composable
+private fun OrigVpnLockedBanner() {
+    UnifiedInfoBanner(
+        icon = Icons.Rounded.Sync,
+        title = tr("VPN активен — редактирование заблокировано", "VPN active — editing locked"),
+        subtitle = tr(
+            "Отключите VPN, чтобы безопасно изменить сетевые настройки и параметры обхода.",
+            "Disconnect VPN to safely modify transport and bypass settings.",
+        ),
+        tone = UnifiedBannerTone.WARNING,
+    )
+}
+
+@Composable
 private fun OrigExpSwitchRow(
     label: String,
     checked: Boolean,
     testTag: String,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             modifier = Modifier.testTag(testTag),
         )

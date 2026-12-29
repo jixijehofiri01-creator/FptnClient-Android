@@ -47,6 +47,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.core.ui.theme.LocalReducedMotion
 import com.example.domain.model.VpnConnectionState
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -221,7 +222,8 @@ fun MinimalistShieldHero(
     val disconnectingGlass = if (isDarkSurface) Color(0xFFFF8A65).copy(alpha = 0.19f) else Color(0xFFFFAB91).copy(alpha = 0.28f)
     val disconnectingContent = if (isDarkSurface) Color(0xFFFFBCA6) else Color(0xFFBF360C)
 
-    val animateStateVisuals = com.example.vpn.service.VpnStateHolder.shouldAnimateCurrentTransition()
+    val reducedMotion = LocalReducedMotion.current
+    val animateStateVisuals = !reducedMotion && com.example.vpn.service.VpnStateHolder.shouldAnimateCurrentTransition()
 
     val primaryColorState = animateColorAsState(
         targetValue = when {
@@ -413,7 +415,7 @@ fun MinimalistShieldHero(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val busyInfinite = if (isBusy && isResumed) rememberInfiniteTransition(label = "shieldBusyAnim") else null
+    val busyInfinite = if (isBusy && isResumed && !reducedMotion) rememberInfiniteTransition(label = "shieldBusyAnim") else null
     val tracePhaseState = busyInfinite?.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -433,13 +435,15 @@ fun MinimalistShieldHero(
         label = "busyBreathPhase",
     )
 
-    // Lightweight ~24 FPS ambient breath + glass sheen for steady Connected / Error states
+    // Lightweight ~20 FPS ambient breath + glass sheen + gentle orbital drift for steady Connected / Error states
     val ambientBreathState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val ambientSheenState = remember { androidx.compose.runtime.mutableFloatStateOf(-0.6f) }
-    LaunchedEffect(isConnected, isError, isBusy, lifecycleOwner) {
-        if (isBusy || (!isConnected && !isError)) {
+    val ambientOrbitAngleState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(isConnected, isError, isBusy, reducedMotion, lifecycleOwner) {
+        if (reducedMotion || isBusy || (!isConnected && !isError)) {
             ambientBreathState.floatValue = 0f
             ambientSheenState.floatValue = -0.6f
+            ambientOrbitAngleState.floatValue = 0f
             return@LaunchedEffect
         }
         val frameMs = 50L
@@ -453,12 +457,13 @@ fun MinimalistShieldHero(
                 if (isConnected) {
                     val sheenNorm = (elapsedMs % 4200L) / 4200f
                     ambientSheenState.floatValue = -0.6f + sheenNorm * 2.2f
+                    ambientOrbitAngleState.floatValue = ((elapsedMs % 9600L) / 9600f) * 360f
                 }
             }
         }
     }
     val breathPhaseState = if (isBusy) busyBreathState else ambientBreathState
-    val sheenPhaseState = if (isConnected && !isBusy) ambientSheenState else null
+    val sheenPhaseState = if (isConnected && !isBusy && !reducedMotion) ambientSheenState else null
 
     val density = LocalDensity.current.density
     val strokeCache = remember(density) { ShieldStrokeCache(density) }
@@ -517,12 +522,60 @@ fun MinimalistShieldHero(
             drawCircle(color = primaryColor.copy(alpha = auraBaseAlpha * 0.42f), radius = auraR * 0.46f, center = center)
             // Omit thin circular outline ring during Error state (uses cracked crimson glass backdrop instead)
             if (!isError) {
+                val ringRadius = outerR * (0.93f + haloExpand * 0.35f)
                 drawCircle(
-                    color = primaryColor.copy(alpha = if (haloActive) 0.22f else 0.11f),
-                    radius = outerR * (0.93f + haloExpand * 0.35f),
+                    color = primaryColor.copy(alpha = if (haloActive) 0.20f else 0.11f),
+                    radius = ringRadius,
                     center = center,
                     style = strokeCache.outerRing,
                 )
+                // Luminous orbital energy arcs gliding smoothly along the outer ring (0 allocations)
+                if (!reducedMotion && (isConnected || busyCometAlpha > 0.02f)) {
+                    val arcSize = Size(ringRadius * 2f, ringRadius * 2f)
+                    val arcTopLeft = Offset(cx - ringRadius, cy - ringRadius)
+                    if (isConnected && !isBusy) {
+                        val orbitDeg = ambientOrbitAngleState.floatValue
+                        val arcAlpha = (0.36f + breathPhase * 0.24f) * connectedGlyphAlpha
+                        drawArc(
+                            color = primaryColor.copy(alpha = arcAlpha),
+                            startAngle = orbitDeg - 90f,
+                            sweepAngle = 54f,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = strokeCache.orbit,
+                        )
+                        drawArc(
+                            color = primaryColor.copy(alpha = arcAlpha * 0.55f),
+                            startAngle = orbitDeg + 90f,
+                            sweepAngle = 42f,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = strokeCache.orbit,
+                        )
+                    } else if (busyCometAlpha > 0.02f) {
+                        val scanDeg = tracePhase * 360f
+                        drawArc(
+                            color = primaryColor.copy(alpha = 0.52f * busyCometAlpha),
+                            startAngle = scanDeg - 90f,
+                            sweepAngle = 68f,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = strokeCache.orbit,
+                        )
+                        drawArc(
+                            color = primaryColor.copy(alpha = 0.28f * busyCometAlpha),
+                            startAngle = -scanDeg + 90f,
+                            sweepAngle = 46f,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = strokeCache.outerRing,
+                        )
+                    }
+                }
             }
 
             // Soft status-change radial bloom flash (zero-allocation concentric rings)
@@ -534,11 +587,11 @@ fun MinimalistShieldHero(
                 drawCircle(color = primaryColor.copy(alpha = bloomAlpha * 0.44f), radius = bloomRadius * 0.62f, center = center)
             }
 
-            // 1. Expanding SVG Shield Silhouette Echo wave on connect lock-in
+            // 1. Expanding dual-harmonic SVG Shield Silhouette Echo waves on connect lock-in
             val echo = shieldEchoProgress.value
             if (isConnected && echo in 0.001f..0.999f) {
-                val echoScale = 1f + echo * 0.42f
-                val echoAlpha = (1f - echo) * 0.50f
+                val echoScale = 1f + echo * 0.44f
+                val echoAlpha = (1f - echo) * 0.52f
                 scale(scale = echoScale, pivot = center) {
                     drawPath(
                         path = shieldPath,
@@ -549,6 +602,18 @@ fun MinimalistShieldHero(
                             join = StrokeJoin.Round,
                         ),
                     )
+                }
+                val echo2 = ((echo - 0.22f) / 0.78f).coerceIn(0f, 1f)
+                if (echo2 in 0.001f..0.999f) {
+                    val echo2Scale = 1f + echo2 * 0.28f
+                    val echo2Alpha = (1f - echo2) * 0.30f
+                    scale(scale = echo2Scale, pivot = center) {
+                        drawPath(
+                            path = shieldPath,
+                            color = primaryColor.copy(alpha = echo2Alpha),
+                            style = strokeCache.outerRing,
+                        )
+                    }
                 }
             }
 
@@ -630,11 +695,16 @@ fun MinimalistShieldHero(
                         }
                     }
 
-                    // Hairline inner specular bevel
+                    // Hairline inner specular bevel with gentle luminous breathing when connected
+                    val bevelAlpha = if (isDarkSurface) {
+                        0.18f + (if (isConnected) breathPhase * 0.14f else 0f)
+                    } else {
+                        0.36f + (if (isConnected) breathPhase * 0.12f else 0f)
+                    }
                     scale(scale = 0.945f, pivot = center) {
                         drawPath(
                             path = shieldPath,
-                            color = Color.White.copy(alpha = if (isDarkSurface) 0.18f else 0.36f),
+                            color = Color.White.copy(alpha = bevelAlpha),
                             style = strokeCache.innerBevel,
                         )
                     }

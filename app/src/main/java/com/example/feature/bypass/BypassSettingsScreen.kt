@@ -86,6 +86,7 @@ import com.example.R
 import com.example.core.clipboard.ClipboardHelper
 import com.example.core.haptics.HapticEngine
 import com.example.core.ui.components.SettingsCardGroup
+import com.example.core.ui.components.standardCardBorder
 import com.example.core.ui.components.SettingsDivider
 import com.example.core.ui.localization.LocalIsRussian
 import com.example.core.ui.localization.localizedShortTitle
@@ -171,6 +172,7 @@ fun BypassSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -386,6 +388,7 @@ fun BypassSettingsScreen(
                         .fillMaxWidth()
                         .tourAnchor("bypass_sni_scanner_card"),
                     shape = MaterialTheme.shapes.large,
+                    border = standardCardBorder(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     ),

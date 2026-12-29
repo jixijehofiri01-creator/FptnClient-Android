@@ -702,26 +702,34 @@ private fun FptnAuroraShieldEmblem(
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = cs.surface.luminance() < 0.45f
+    val reducedMotion = com.example.core.ui.theme.LocalReducedMotion.current
 
-    val transition = rememberInfiniteTransition(label = "shieldAuroraOrbit")
-    val orbitPhase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 12_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "shieldOrbitPhase",
-    )
-    val breathe by transition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3_400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "shieldBreathe",
-    )
+    val orbitPhaseState: androidx.compose.runtime.State<Float>?
+    val breatheState: androidx.compose.runtime.State<Float>?
+    if (!reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "shieldAuroraOrbit")
+        orbitPhaseState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 12_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "shieldOrbitPhase",
+        )
+        breatheState = transition.animateFloat(
+            initialValue = 0.95f,
+            targetValue = 1.05f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3_400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "shieldBreathe",
+        )
+    } else {
+        orbitPhaseState = null
+        breatheState = null
+    }
 
     // Authentic Google Material 3 4-color brand palette
     val googleBlue = remember { Color(0xFF4285F4) }
@@ -737,6 +745,8 @@ private fun FptnAuroraShieldEmblem(
         modifier = Modifier.size(haloBoxSize),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val orbitPhase = orbitPhaseState?.value ?: 0f
+            val breathe = breatheState?.value ?: 1f
             val cx = size.width * 0.5f
             val cy = size.height * 0.5f
             val maxR = size.minDimension * 0.5f

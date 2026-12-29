@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.ForkRight
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonitorHeart
@@ -108,6 +109,11 @@ import com.example.core.logging.AppLogStore
 import com.example.core.ui.components.SettingsCardGroup
 import com.example.core.ui.components.SettingsDivider
 import com.example.core.ui.components.SettingsSectionHeader
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedBannerTone
+import com.example.core.ui.components.UnifiedButtonStyle
+import com.example.core.ui.components.UnifiedInfoBanner
+import com.example.core.ui.components.UnifiedPopupDialog
 import com.example.core.ui.theme.expressiveBounce
 import com.example.core.ui.theme.rememberExpressiveInteractionSource
 import com.example.core.ui.localization.LocalIsRussian
@@ -261,21 +267,21 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        com.example.feature.onboarding.InteractiveExpressiveShape(
-                            petals = 8,
-                            waveDepth = 0.13f,
+                        Surface(
+                            shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            size = 48.dp,
-                            rotationDurationMs = 16_000,
-                            hapticEngine = hapticEngine,
-                            modifier = Modifier.testTag("settings_expressive_shape_emblem"),
+                            modifier = Modifier
+                                .size(44.dp)
+                                .testTag("settings_expressive_shape_emblem"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = tr("Настройки", "Settings"),
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = tr("Настройки", "Settings"),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                         Text(
                             text = stringResource(R.string.settings_title),
@@ -488,37 +494,20 @@ fun SettingsScreen(
                 }
             }
         } else {
-        if (isVpnActive) {
+        if (isVpnActive && !settings.originalFptnSettingsOnly) {
             item(key = "settings_vpn_active_banner") {
-                Card(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = maxContentWidth)
-                        .testTag("settings_vpn_locked_banner"),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
-                    ),
+                        .widthIn(max = maxContentWidth),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sync,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = stringResource(R.string.settings_vpn_active_banner),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
+                    UnifiedInfoBanner(
+                        icon = Icons.Rounded.Sync,
+                        title = tr("VPN активен", "VPN is active"),
+                        subtitle = stringResource(R.string.settings_vpn_active_banner),
+                        tone = UnifiedBannerTone.WARNING,
+                        modifier = Modifier.testTag("settings_vpn_locked_banner"),
+                    )
                 }
             }
         }
@@ -526,55 +515,26 @@ fun SettingsScreen(
         val availableUpdate = (appUpdateStatus as? AppUpdateStatus.UpdateAvailable)?.info
         if (availableUpdate != null) {
             item(key = "settings_update_available_banner") {
-                Card(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = maxContentWidth)
-                        .testTag("settings_update_available_banner")
-                        .clickable {
+                        .widthIn(max = maxContentWidth),
+                ) {
+                    UnifiedInfoBanner(
+                        icon = Icons.Rounded.SystemUpdate,
+                        title = stringResource(
+                            R.string.settings_updates_banner_title,
+                            availableUpdate.latestVersion,
+                        ),
+                        subtitle = stringResource(R.string.settings_updates_banner_subtitle),
+                        badge = "v${availableUpdate.latestVersion}",
+                        tone = UnifiedBannerTone.SUCCESS,
+                        onClick = {
                             hapticEngine.performNavigationClick(view)
                             showUpdateDialog = true
                         },
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SystemUpdate,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(
-                                    R.string.settings_updates_banner_title,
-                                    availableUpdate.latestVersion,
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_updates_banner_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                        modifier = Modifier.testTag("settings_update_available_banner"),
+                    )
                 }
             }
         }
@@ -660,6 +620,9 @@ fun SettingsScreen(
                         onOpenFptnTribute = onOpenFptnTribute,
                         onRefreshProjectMeta = onRefreshProjectMeta,
                         onRequestExitDialog = { showExitDialog = true },
+                        appUpdateStatus = appUpdateStatus,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onShowUpdateDialog = { showUpdateDialog = true },
                     )
                 }
             }
@@ -876,6 +839,14 @@ fun SettingsScreen(
     if (showUpdateDialog && updateInfo != null) {
         AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            },
             title = { Text(stringResource(R.string.settings_updates_dialog_title, updateInfo.latestVersion)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -907,7 +878,10 @@ fun SettingsScreen(
                 } else {
                     stringResource(R.string.settings_updates_open_releases)
                 }
-                TextButton(
+                UnifiedActionButton(
+                    label = confirmLabel,
+                    style = UnifiedButtonStyle.PRIMARY,
+                    testTag = "update_download_confirm_button",
                     onClick = {
                         hapticEngine.performConfirm(view)
                         showUpdateDialog = false
@@ -915,10 +889,7 @@ fun SettingsScreen(
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
                         }
                     },
-                    modifier = Modifier.testTag("update_download_confirm_button"),
-                ) {
-                    Text(confirmLabel)
-                }
+                )
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -933,6 +904,7 @@ fun SettingsScreen(
                                     )
                                 }
                             },
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text("GitHub")
                         }
@@ -942,7 +914,9 @@ fun SettingsScreen(
                             hapticEngine.performNavigationClick(view)
                             showUpdateDialog = false
                         },
-                        modifier = Modifier.testTag("update_dialog_cancel_button"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("update_dialog_cancel_button"),
                     ) {
                         Text(stringResource(R.string.tokens_cancel_button))
                     }
@@ -954,21 +928,29 @@ fun SettingsScreen(
     if (showExitDialog) {
         AlertDialog(
             onDismissRequest = { showExitDialog = false },
+            shape = RoundedCornerShape(28.dp),
+            icon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ExitToApp,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            },
             title = { Text(stringResource(R.string.settings_exit_dialog_title)) },
             text = {
                 Text(stringResource(R.string.settings_exit_dialog_message))
             },
             confirmButton = {
-                TextButton(
+                UnifiedActionButton(
+                    label = stringResource(R.string.settings_exit_confirm),
+                    style = UnifiedButtonStyle.DESTRUCTIVE,
+                    testTag = "exit_confirm_button",
                     onClick = {
                         hapticEngine.performDestructiveAction(view)
                         showExitDialog = false
                         onConfirmExit()
                     },
-                    modifier = Modifier.testTag("exit_confirm_button"),
-                ) {
-                    Text(stringResource(R.string.settings_exit_confirm), color = MaterialTheme.colorScheme.error)
-                }
+                )
             },
             dismissButton = {
                 TextButton(
@@ -976,7 +958,9 @@ fun SettingsScreen(
                         hapticEngine.performNavigationClick(view)
                         showExitDialog = false
                     },
-                    modifier = Modifier.testTag("exit_cancel_button"),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("exit_cancel_button"),
                 ) {
                     Text(stringResource(R.string.tokens_cancel_button))
                 }
@@ -1330,15 +1314,15 @@ private fun PersonalizationSettingsCard(
         val hapticsLabel = stringResource(
             if (settings.enableHaptics) R.string.settings_appearance_haptics_on else R.string.settings_appearance_haptics_off,
         )
-        val glassLabel = if (settings.enableGlassDesign) {
-            tr("Стекло", "Glass")
+        val glowLabel = if (settings.glowBarMode != com.example.domain.model.GlowBarMode.OFF) {
+            tr("Подсветка вкл.", "Glow on")
         } else {
-            "Material 3"
+            tr("Без подсветки", "Glow off")
         }
         SettingsRowItem(
             icon = Icons.Rounded.Palette,
             title = stringResource(R.string.settings_appearance_title),
-            subtitle = "${settings.themeMode.localizedTitle()} • $glassLabel • $hapticsLabel",
+            subtitle = "${settings.themeMode.localizedTitle()} • $glowLabel • $hapticsLabel",
             testTag = "settings_appearance_row",
             isLocked = false,
             onClick = { openAction(false, onOpenAppearance) },
@@ -1423,10 +1407,26 @@ private fun SystemSettingsCard(
             subtitle = updateSubtitle,
             testTag = "settings_updates_row",
             isLocked = false,
-            trailingBadge = if (appUpdateStatus is AppUpdateStatus.UpdateAvailable) {
-                { SettingsDarkBadgePill(text = "v${appUpdateStatus.info.latestVersion}", highlighted = true) }
-            } else {
-                null
+            trailingBadge = {
+                when (appUpdateStatus) {
+                    is AppUpdateStatus.Checking -> SettingsDarkBadgePill(
+                        text = tr("Проверка…", "Checking…"),
+                        highlighted = false,
+                        busy = true,
+                    )
+                    is AppUpdateStatus.UpdateAvailable -> SettingsDarkBadgePill(
+                        text = "v${appUpdateStatus.info.latestVersion}",
+                        highlighted = true,
+                    )
+                    is AppUpdateStatus.UpToDate -> SettingsDarkBadgePill(
+                        text = tr("Актуальна", "Latest"),
+                        highlighted = false,
+                    )
+                    else -> SettingsDarkBadgePill(
+                        text = tr("Проверить", "Check"),
+                        highlighted = false,
+                    )
+                }
             },
             onClick = {
                 hapticEngine.performNavigationClick(view)
@@ -1434,6 +1434,29 @@ private fun SystemSettingsCard(
                     onShowUpdateDialog()
                 } else {
                     onCheckForUpdates()
+                }
+            },
+        )
+        SettingsDivider()
+        SettingsRowItem(
+            icon = Icons.Rounded.ForkRight,
+            title = tr("GitHub этого форка", "Fork GitHub repository"),
+            subtitle = tr(
+                "Репозиторий, исходный код и релизы APK",
+                "Source code, issues, and APK releases",
+            ),
+            testTag = "settings_fork_github_row",
+            isLocked = false,
+            trailingBadge = {
+                SettingsDarkBadgePill(text = "GitHub", highlighted = false)
+            },
+            onClick = {
+                hapticEngine.performNavigationClick(view)
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(FptnConstants.FORK_GITHUB_URL))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
                 }
             },
         )

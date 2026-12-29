@@ -1,14 +1,6 @@
 package com.example.feature.appearance
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,113 +28,71 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.WaterDrop
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.example.core.ui.components.CompactSettingsSliderRow
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.example.R
-import com.example.core.ui.effects.CrackedErrorGlassBackdrop
-import com.example.core.ui.effects.GlassDesignConfig
-import com.example.core.ui.effects.GlassTier
-import com.example.core.ui.effects.LocalGlassDesign
-import com.example.core.ui.effects.SolarAtmosphereBackdrop
-import com.example.core.ui.effects.glassBackdropBlur
-import com.example.core.ui.effects.glassBorderStroke
-import com.example.core.ui.effects.glassContainerColor
-import com.example.core.ui.effects.glassFilterChipBorder
-import com.example.core.ui.effects.glassFilterChipColors
-import com.example.core.ui.effects.glassSurfaceEffect
-import com.example.core.ui.effects.rememberIsCrossWindowBlurEnabled
-import com.example.feature.onboarding.tourAnchor
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.CompositionLocalProvider
-import com.example.domain.atmosphere.Season
-import com.example.domain.atmosphere.SolarAtmosphereEngine
-import com.example.domain.atmosphere.SolarPhase
-import java.util.Calendar
+import com.example.core.haptics.HapticEngine
+import com.example.core.ui.components.ClockAngleDialControl
+import com.example.core.ui.components.CompactSettingsSliderRow
+import com.example.core.ui.components.SettingsCardGroup
+import com.example.core.ui.components.SettingsDivider
+import com.example.core.ui.components.describeClockDirectionRu
+import com.example.core.ui.flags.FlagPreviewMode
+import com.example.core.ui.flags.FlagTransitionPreviewEvent
+import com.example.core.ui.localization.LocalIsRussian
+import com.example.core.ui.localization.localizedTitle
+import com.example.core.ui.localization.tr
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.BackgroundGradientStyle
-import com.example.domain.model.CountryFlagResolver
 import com.example.domain.model.FlagMatrixDirection
 import com.example.domain.model.FptnServer
-import com.example.domain.model.GlassMaterialStyle
 import com.example.domain.model.GlowBarMode
 import com.example.domain.model.MaterialPalettePreset
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.VpnConnectionState
 import com.example.domain.model.VpnErrorInfo
 import com.example.domain.model.WavePhysicsPreset
-import com.example.domain.model.WeatherEffectMode
-import com.example.core.haptics.HapticEngine
-import com.example.core.ui.components.ClockAngleDialControl
-import com.example.core.ui.components.SettingsCardGroup
-import com.example.core.ui.components.SettingsDivider
-import com.example.core.ui.components.describeClockDirectionRu
-import com.example.core.ui.flags.CinematicFlagHeroBackdrop
-import com.example.core.ui.flags.FlagPreviewMode
-import com.example.core.ui.flags.FlagTransitionPreviewEvent
-import com.example.core.ui.localization.LocalIsRussian
-import com.example.core.ui.localization.localizedShortTitle
-import com.example.core.ui.localization.localizedSubtitle
-import com.example.core.ui.localization.localizedTitle
-import com.example.core.ui.localization.tr
-import com.example.core.ui.theme.JetBrainsMonoFamily
-import com.example.core.ui.theme.expressiveBounce
-import com.example.core.ui.theme.rememberExpressiveInteractionSource
-import com.example.core.ui.theme.rememberExpressiveShape
-import com.example.feature.home.MinimalistShieldHero
-import com.example.feature.home.WeatherAtmosphereOverlay
+import com.example.feature.onboarding.tourAnchor
 import com.example.feature.shared.FptnUiState
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class AppearanceTab(
@@ -150,17 +100,9 @@ private enum class AppearanceTab(
     val titleEn: String,
     val icon: ImageVector,
 ) {
-    BACKDROP_LIGHT("Тема и Стекло", "Theme & Glass", Icons.Rounded.WbSunny),
+    BACKDROP_LIGHT("Тема и Свет", "Theme & Glow", Icons.Rounded.Palette),
     FLAGS_MATRIX("Флаги и Сетка", "Flags & Grid", Icons.Rounded.Flag),
     SHIELD_WAVE("Щит и Волна", "Shield & Wave", Icons.Rounded.Shield),
-    WEATHER("Погода", "Weather", Icons.Rounded.Cloud),
-}
-
-private fun seasonRepresentativeDay(season: Season): Int = when (season) {
-    Season.WINTER -> 15
-    Season.SPRING -> 105
-    Season.SUMMER -> 196
-    Season.AUTUMN -> 288
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -176,6 +118,11 @@ fun AppearanceSettingsScreen(
     onToggleHaptics: (Boolean) -> Unit,
     onToggleTrafficNotification: (Boolean) -> Unit,
     onToggleShowSpeedGraph: (Boolean) -> Unit = {},
+    onToggleLiveActivityPill: (Boolean) -> Unit = {},
+    onToggleShowSpeedInLiveActivityPill: (Boolean) -> Unit = {},
+    onToggleAutoFailoverServer: (Boolean) -> Unit = {},
+    onToggleAutoStartOnBoot: (Boolean) -> Unit = {},
+    onToggleKeepAliveOnTaskRemoved: (Boolean) -> Unit = {},
     onToggleFlagBackdrop: (Boolean) -> Unit,
     onToggleFlagMatrixTransition: (Boolean) -> Unit = {},
     onSelectFlagMatrixDirection: (FlagMatrixDirection) -> Unit = {},
@@ -189,14 +136,6 @@ fun AppearanceSettingsScreen(
     onUpdateFlagScale: (Float) -> Unit,
     onUpdateFlagDim: (Float) -> Unit,
     onUpdateFlagPhysics: (Float) -> Unit,
-    onToggleSolarAtmosphere: (Boolean) -> Unit,
-    onUpdateSolarAtmosphereIntensity: (Float) -> Unit = {},
-    onSelectWeatherEffectMode: (WeatherEffectMode) -> Unit,
-    onToggleWeatherHaptics: (Boolean) -> Unit,
-    onUpdateWeatherIntensity: (Float) -> Unit,
-    onUpdateWeatherWindStrength: (Float) -> Unit = {},
-    onUpdateWeatherFogDepth: (Float) -> Unit = {},
-    onRefreshLiveWeather: () -> Unit,
     onToggleWaterWaveEffect: (Boolean) -> Unit,
     onUpdateWaveSpeed: (Float) -> Unit,
     onUpdateWaveStrength: (Float) -> Unit,
@@ -208,20 +147,11 @@ fun AppearanceSettingsScreen(
     onApplyWavePreset: (WavePhysicsPreset) -> Unit,
     onResetWaveDefaults: () -> Unit,
     onTestWave: (isConnect: Boolean) -> Unit,
-    onToggleGlassDesign: (Boolean) -> Unit = {},
-    onSelectGlassMaterialStyle: (GlassMaterialStyle) -> Unit = {},
-    onToggleGlassTiltSpecular: (Boolean) -> Unit = {},
-    onUpdateGlassBlur: (Float) -> Unit = {},
-    onUpdateGlassTint: (Float) -> Unit = {},
-    onUpdateGlassBorder: (Float) -> Unit = {},
-    onToggleGlassRefraction: (Boolean) -> Unit = {},
     onSelectGlowBarMode: (GlowBarMode) -> Unit = {},
     onUpdateGlowBarIntensity: (Float) -> Unit = {},
     onToggleGlowBarReactToVpn: (Boolean) -> Unit = {},
-    onToggleGlowBarRootSystemHook: (Boolean) -> Unit = {},
     onNavigateBack: () -> Unit,
 ) {
-    val context = LocalContext.current
     val view = LocalView.current
     val settings = uiState.settings
 
@@ -238,45 +168,10 @@ fun AppearanceSettingsScreen(
     var previewFlagCode by remember { mutableStateOf(uiState.activeServer?.countryCode ?: "DE") }
     var previewMatrixEvent by remember { mutableStateOf<FlagTransitionPreviewEvent?>(null) }
     var previewEventCounter by remember { mutableLongStateOf(0L) }
-    var previewHourOverride by remember { mutableStateOf<Float?>(null) }
-    var previewSeasonOverride by remember { mutableStateOf<Season?>(null) }
 
     val availableServerCountryCodes = remember(uiState.enabledServers) {
         val real = uiState.enabledServers.mapNotNull { it.countryCode?.uppercase() }.toSet()
         real.ifEmpty { setOf("DE", "NL", "US", "JP", "FI", "GB") }
-    }
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        if (granted) {
-            onRefreshLiveWeather()
-        }
-    }
-
-    val effectiveWeather = when (settings.weatherEffectMode) {
-        WeatherEffectMode.AUTO_LOCATION -> uiState.liveWeather.condition
-        else -> settings.weatherEffectMode
-    }
-
-    val previewSolarState = remember(
-        settings.enableSolarAtmosphere,
-        previewHourOverride,
-        previewSeasonOverride,
-    ) {
-        val hasManualOverride = previewHourOverride != null || previewSeasonOverride != null
-        if (!settings.enableSolarAtmosphere && !hasManualOverride) {
-            null
-        } else if (!hasManualOverride) {
-            SolarAtmosphereEngine.evaluate()
-        } else {
-            val nowCal = Calendar.getInstance()
-            val realHour = nowCal.get(Calendar.HOUR_OF_DAY) + nowCal.get(Calendar.MINUTE) / 60f
-            val realDay = nowCal.get(Calendar.DAY_OF_YEAR)
-            val dayOfYear = previewSeasonOverride?.let(::seasonRepresentativeDay) ?: realDay
-            val hour = previewHourOverride ?: realHour
-            SolarAtmosphereEngine.evaluate(overrideHour = hour, overrideDayOfYear = dayOfYear)
-        }
     }
 
     val demoServer = remember(previewFlagCode) {
@@ -368,22 +263,13 @@ fun AppearanceSettingsScreen(
                 ) {
                     items(AppearanceTab.entries, key = { it.name }) { tab ->
                         val selected = activeTab == tab
-                        val tabInteraction = rememberExpressiveInteractionSource()
-                        val tabShape = rememberExpressiveShape(
-                            interactionSource = tabInteraction,
-                            selected = selected,
-                            restingRadius = 18.dp,
-                            selectedRadius = 13.dp,
-                            pressedRadius = 10.dp,
-                        )
                         FilterChip(
                             selected = selected,
                             onClick = {
                                 hapticEngine.performSegmentTick(view)
                                 scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
                             },
-                            interactionSource = tabInteraction,
-                            shape = tabShape,
+                            shape = RoundedCornerShape(16.dp),
                             label = {
                                 Text(
                                     text = tr(tab.titleRu, tab.titleEn),
@@ -398,16 +284,12 @@ fun AppearanceSettingsScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                             },
-                            colors = glassFilterChipColors(),
-                            border = glassFilterChipBorder(selected = selected),
-                            modifier = Modifier
-                                .expressiveBounce(tabInteraction, pressedScale = 0.94f)
-                                .testTag("appearance_tab_${tab.name.lowercase()}"),
+                            modifier = Modifier.testTag("appearance_tab_${tab.name.lowercase()}"),
                         )
                     }
                 }
 
-                // 2. Sticky Dedicated Live Preview Card (single active GPU surface - zero double-shader contention on tab switch!)
+                // 2. Sticky Dedicated Live Preview Card
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -417,23 +299,13 @@ fun AppearanceSettingsScreen(
                     when (activeTab) {
                         AppearanceTab.BACKDROP_LIGHT -> BackdropLightPreviewCard(
                             gradientStyle = settings.backgroundGradientStyle,
-                            solarEnabled = settings.enableSolarAtmosphere,
-                            solarState = previewSolarState,
-                            solarIntensity = settings.solarAtmosphereIntensity,
-                            previewHourOverride = previewHourOverride,
-                            previewSeasonOverride = previewSeasonOverride,
-                            onResetAuto = {
+                            glowEnabled = settings.glowBarMode != GlowBarMode.OFF,
+                            glowIntensity = settings.glowBarIntensity,
+                            glowReactToVpn = settings.glowBarReactToVpn,
+                            previewCountryCode = previewFlagCode,
+                            onSelectPreviewCountry = { code ->
                                 hapticEngine.performSegmentTick(view)
-                                previewHourOverride = null
-                                previewSeasonOverride = null
-                            },
-                            onSelectHourOverride = {
-                                hapticEngine.performSegmentTick(view)
-                                previewHourOverride = if (previewHourOverride == it) null else it
-                            },
-                            onSelectSeasonOverride = {
-                                hapticEngine.performSegmentTick(view)
-                                previewSeasonOverride = if (previewSeasonOverride == it) null else it
+                                previewFlagCode = code
                             },
                         )
 
@@ -463,29 +335,6 @@ fun AppearanceSettingsScreen(
                                     mode = mode,
                                 )
                             },
-                        )
-
-                        AppearanceTab.WEATHER -> WeatherPreviewCard(
-                            gradientStyle = settings.backgroundGradientStyle,
-                            solarState = previewSolarState,
-                            solarIntensity = settings.solarAtmosphereIntensity,
-                            effectiveWeather = effectiveWeather,
-                            intensity = settings.weatherIntensity,
-                            windStrength = settings.weatherWindStrength,
-                            fogDepth = settings.weatherFogDepth,
-                            liveWeatherLabel = if (settings.weatherEffectMode == WeatherEffectMode.AUTO_LOCATION) {
-                                buildString {
-                                    append(uiState.liveWeather.locationLabel)
-                                    uiState.liveWeather.temperatureC?.let { append(" • %.1f°C".format(it)) }
-                                    if (uiState.liveWeather.sourceName.isNotBlank()) {
-                                        append(" • ${uiState.liveWeather.sourceName}")
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                            enableHaptics = settings.enableHaptics && settings.enableWeatherHaptics,
-                            hapticEngine = hapticEngine,
                         )
 
                         AppearanceTab.SHIELD_WAVE -> ShieldWavePreviewCard(
@@ -555,8 +404,6 @@ fun AppearanceSettingsScreen(
                                                     onSelectAppLanguage(lang)
                                                 },
                                                 label = { Text(lang.localizedTitle()) },
-                                                colors = glassFilterChipColors(),
-                                                border = glassFilterChipBorder(selected = isSelected),
                                                 modifier = Modifier.testTag("lang_chip_${lang.name}"),
                                             )
                                         }
@@ -581,8 +428,6 @@ fun AppearanceSettingsScreen(
                                                     onSelectThemeMode(mode)
                                                 },
                                                 label = { Text(mode.localizedTitle()) },
-                                                colors = glassFilterChipColors(),
-                                                border = glassFilterChipBorder(selected = isSelected),
                                                 modifier = Modifier.testTag("theme_chip_${mode.name}"),
                                             )
                                         }
@@ -591,7 +436,7 @@ fun AppearanceSettingsScreen(
                                     SettingsDivider()
 
                                     Text(
-                                        text = tr("Стиль фонового градиента (симметричный)", "Background gradient style (symmetric)"),
+                                        text = tr("Стиль фонового градиента", "Background gradient style"),
                                         style = MaterialTheme.typography.titleSmall,
                                     )
                                     FlowRow(
@@ -607,8 +452,6 @@ fun AppearanceSettingsScreen(
                                                     onSelectBackgroundGradient(style)
                                                 },
                                                 label = { Text(style.localizedTitle()) },
-                                                colors = glassFilterChipColors(),
-                                                border = glassFilterChipBorder(selected = isSelected),
                                                 modifier = Modifier.testTag("gradient_chip_${style.name}"),
                                             )
                                         }
@@ -626,8 +469,8 @@ fun AppearanceSettingsScreen(
                                         )
                                         Text(
                                             text = tr(
-                                                "Работает на любом смартфоне Android (не только Pixel). «Системная» берёт цвета обоев на Android 12+, а остальные палитры доступны всегда.",
-                                                "Works on any Android phone (not just Pixel). System uses Android 12+ wallpaper colors; curated palettes work on all devices.",
+                                                "«Системная» берёт цвета обоев на Android 12+, а остальные палитры работают на любом устройстве.",
+                                                "System uses Android 12+ wallpaper colors; curated palettes work on all devices.",
                                             ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -639,21 +482,16 @@ fun AppearanceSettingsScreen(
                                             items(MaterialPalettePreset.entries, key = { it.name }) { palette ->
                                                 val isSelected = settings.materialPalette == palette &&
                                                     (palette != MaterialPalettePreset.DYNAMIC || settings.dynamicColor)
-                                                val swatchInteraction = rememberExpressiveInteractionSource()
                                                 Column(
                                                     horizontalAlignment = Alignment.CenterHorizontally,
                                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                                     modifier = Modifier
                                                         .width(68.dp)
                                                         .clip(RoundedCornerShape(16.dp))
-                                                        .clickable(
-                                                            interactionSource = swatchInteraction,
-                                                            indication = null,
-                                                        ) {
+                                                        .clickable {
                                                             hapticEngine.performSegmentTick(view)
                                                             onSelectMaterialPalette(palette)
                                                         }
-                                                        .expressiveBounce(swatchInteraction, pressedScale = 0.92f)
                                                         .padding(vertical = 4.dp)
                                                         .testTag("palette_swatch_${palette.name.lowercase()}"),
                                                 ) {
@@ -759,393 +597,10 @@ fun AppearanceSettingsScreen(
                             }
                             }
 
-                            item(key = "app_glass_design") {
-                                AppearanceSectionCard(
-                                    title = tr("Стекло", "Glass"),
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        val crossWindowBlurSupported = rememberIsCrossWindowBlurEnabled()
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = tr("Матовое стекло Material 3", "Material 3 Translucent Glass"),
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                )
-                                                Text(
-                                                    text = tr(
-                                                        "Официальный Compose Modifier.blur + системный Cross-Window Blur Android 12+ с безопасным повышением плотности при энергосбережении",
-                                                        "Official Compose Modifier.blur + Android 12+ Cross-Window Blur with automatic opacity fallback in battery saver",
-                                                    ),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Switch(
-                                                checked = settings.enableGlassDesign,
-                                                onCheckedChange = { enabled ->
-                                                    hapticEngine.performToggle(view, enabled)
-                                                    onToggleGlassDesign(enabled)
-                                                },
-                                                modifier = Modifier.testTag("appearance_glass_toggle"),
-                                            )
-                                        }
-
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (crossWindowBlurSupported) {
-                                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                            },
-                                        ) {
-                                            Text(
-                                                text = if (crossWindowBlurSupported) {
-                                                    tr(
-                                                        "Аппаратное размытие окон (Cross-Window Blur): поддерживается и активно",
-                                                        "Hardware Cross-Window Blur: supported and active",
-                                                    )
-                                                } else {
-                                                    tr(
-                                                        "Аппаратное размытие окон выключено системой — используется тональный фоллбек Material 3",
-                                                        "System window blur unavailable — using Material 3 tonal opacity fallback",
-                                                    )
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (crossWindowBlurSupported) {
-                                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                                } else {
-                                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                                },
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                            )
-                                        }
-
-                                        val previewGlassConfig = remember(
-                                            settings.enableGlassDesign,
-                                            settings.glassMaterialStyle,
-                                            settings.glassTiltSpecular,
-                                            settings.glassBlurStrength,
-                                            settings.glassTintOpacity,
-                                            settings.glassBorderHighlight,
-                                        ) {
-                                            GlassDesignConfig(
-                                                enabled = settings.enableGlassDesign,
-                                                style = settings.glassMaterialStyle,
-                                                tiltSpecular = settings.glassTiltSpecular,
-                                                blurStrength = settings.glassBlurStrength,
-                                                tintOpacity = settings.glassTintOpacity,
-                                                borderHighlight = settings.glassBorderHighlight,
-                                                refractionShader = false,
-                                            )
-                                        }
-                                        val primaryOrb = MaterialTheme.colorScheme.primary
-                                        val tertiaryOrb = MaterialTheme.colorScheme.tertiary
-                                        val secondaryOrb = Color(0xFFFBBC05)
-                                        // Multi-tier Glass architecture showcase using official Compose Modifier.blur
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(166.dp)
-                                                .clip(RoundedCornerShape(20.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .glassBackdropBlur(
-                                                        blurStrength = if (settings.enableGlassDesign) settings.glassBlurStrength.coerceAtLeast(0.45f) else 0.0f,
-                                                        cornerRadius = 20.dp,
-                                                    )
-                                                    .drawWithCache {
-                                                        val b1 = Brush.radialGradient(
-                                                            colors = listOf(primaryOrb.copy(alpha = 0.78f), Color.Transparent),
-                                                            center = Offset(size.width * 0.18f, size.height * 0.24f),
-                                                            radius = size.width * 0.48f,
-                                                        )
-                                                        val b2 = Brush.radialGradient(
-                                                            colors = listOf(tertiaryOrb.copy(alpha = 0.68f), Color.Transparent),
-                                                            center = Offset(size.width * 0.82f, size.height * 0.78f),
-                                                            radius = size.width * 0.48f,
-                                                        )
-                                                        val b3 = Brush.radialGradient(
-                                                            colors = listOf(secondaryOrb.copy(alpha = 0.44f), Color.Transparent),
-                                                            center = Offset(size.width * 0.56f, size.height * 0.14f),
-                                                            radius = size.width * 0.36f,
-                                                        )
-                                                        onDrawBehind {
-                                                            drawRect(b1)
-                                                            drawRect(b2)
-                                                            drawRect(b3)
-                                                        }
-                                                    },
-                                            )
-                                            CompositionLocalProvider(LocalGlassDesign provides previewGlassConfig) {
-                                                Column(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth(0.92f)
-                                                        .padding(vertical = 8.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                                                ) {
-                                                    // 1. Cut-Glass Hero Slab (top optical shelf + dual caustics)
-                                                    Surface(
-                                                        shape = RoundedCornerShape(18.dp),
-                                                        color = glassContainerColor(
-                                                            MaterialTheme.colorScheme.surfaceContainerLow,
-                                                            tier = GlassTier.HERO,
-                                                        ),
-                                                        border = glassBorderStroke(tier = GlassTier.HERO),
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .glassSurfaceEffect(
-                                                                cornerRadius = 18.dp,
-                                                                config = previewGlassConfig,
-                                                                tier = GlassTier.HERO,
-                                                                variantSeed = 0,
-                                                            ),
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.Rounded.AutoAwesome,
-                                                                contentDescription = null,
-                                                                tint = MaterialTheme.colorScheme.primary,
-                                                                modifier = Modifier.size(19.dp),
-                                                            )
-                                                            Column(modifier = Modifier.weight(1f)) {
-                                                                Text(
-                                                                    text = if (settings.enableGlassDesign) {
-                                                                        tr(
-                                                                            "Стекло · ${settings.glassMaterialStyle.titleRu}",
-                                                                            "Glass · ${settings.glassMaterialStyle.titleEn}",
-                                                                        )
-                                                                    } else {
-                                                                        tr("Обычный Material 3", "Standard Material 3")
-                                                                    },
-                                                                    style = MaterialTheme.typography.titleSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                                )
-                                                                Text(
-                                                                    text = tr(
-                                                                        settings.glassMaterialStyle.subtitleRu,
-                                                                        settings.glassMaterialStyle.subtitleEn,
-                                                                    ),
-                                                                    style = MaterialTheme.typography.labelSmall,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    // 2. Pill & Tile preview
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    ) {
-                                                        Surface(
-                                                            shape = RoundedCornerShape(999.dp),
-                                                            color = glassContainerColor(
-                                                                MaterialTheme.colorScheme.surfaceContainer,
-                                                                tier = GlassTier.PILL,
-                                                            ),
-                                                            border = glassBorderStroke(tier = GlassTier.PILL),
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .glassSurfaceEffect(
-                                                                    cornerRadius = 999.dp,
-                                                                    config = previewGlassConfig,
-                                                                    tier = GlassTier.PILL,
-                                                                    variantSeed = 1,
-                                                                ),
-                                                        ) {
-                                                            Text(
-                                                                text = tr("Кнопка", "Pill"),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurface,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                                            )
-                                                        }
-                                                        Surface(
-                                                            shape = RoundedCornerShape(14.dp),
-                                                            color = glassContainerColor(
-                                                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                                tier = GlassTier.ELEVATED,
-                                                            ),
-                                                            border = glassBorderStroke(tier = GlassTier.ELEVATED),
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .glassSurfaceEffect(
-                                                                    cornerRadius = 14.dp,
-                                                                    config = previewGlassConfig,
-                                                                    tier = GlassTier.ELEVATED,
-                                                                    variantSeed = 2,
-                                                                ),
-                                                        ) {
-                                                            Text(
-                                                                text = tr("Плитка", "Tile"),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurface,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                    // 3. Recessed Slider preview
-                                                    Surface(
-                                                        shape = RoundedCornerShape(999.dp),
-                                                        color = glassContainerColor(
-                                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                                            tier = GlassTier.SLIDER,
-                                                        ),
-                                                        border = glassBorderStroke(tier = GlassTier.SLIDER),
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .glassSurfaceEffect(
-                                                                cornerRadius = 999.dp,
-                                                                config = previewGlassConfig,
-                                                                tier = GlassTier.SLIDER,
-                                                                variantSeed = 3,
-                                                            ),
-                                                    ) {
-                                                        Row(
-                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                                            verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        ) {
-                                                            Box(
-                                                                modifier = Modifier
-                                                                    .size(18.dp)
-                                                                    .clip(CircleShape)
-                                                                    .background(MaterialTheme.colorScheme.primary),
-                                                            )
-                                                            Text(
-                                                                text = tr("Полоса слайдера", "Slider track"),
-                                                                style = MaterialTheme.typography.labelSmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        AnimatedVisibility(visible = settings.enableGlassDesign) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                SettingsDivider()
-                                                Text(
-                                                    text = tr("Оттенок и фактура стекла", "Glass surface finish"),
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                )
-                                                FlowRow(
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                                ) {
-                                                    GlassMaterialStyle.entries.forEach { style ->
-                                                        val isSelected = settings.glassMaterialStyle == style
-                                                        val chipInteraction = rememberExpressiveInteractionSource()
-                                                        val chipShape = rememberExpressiveShape(
-                                                            interactionSource = chipInteraction,
-                                                            selected = isSelected,
-                                                            restingRadius = 16.dp,
-                                                            selectedRadius = 12.dp,
-                                                            pressedRadius = 9.dp,
-                                                        )
-                                                        FilterChip(
-                                                            selected = isSelected,
-                                                            onClick = {
-                                                                hapticEngine.performSegmentTick(view)
-                                                                onSelectGlassMaterialStyle(style)
-                                                            },
-                                                            interactionSource = chipInteraction,
-                                                            shape = chipShape,
-                                                            label = {
-                                                                Text(tr(style.titleRu, style.titleEn))
-                                                            },
-                                                            colors = glassFilterChipColors(),
-                                                            border = glassFilterChipBorder(selected = isSelected),
-                                                            modifier = Modifier
-                                                                .expressiveBounce(chipInteraction, pressedScale = 0.94f)
-                                                                .testTag("glass_material_${style.name.lowercase()}"),
-                                                        )
-                                                    }
-                                                }
-
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Column(modifier = Modifier.weight(1f)) {
-                                                        Text(
-                                                            text = tr("Живой блик при наклоне", "Live tilt specular"),
-                                                            style = MaterialTheme.typography.titleSmall,
-                                                        )
-                                                        Text(
-                                                            text = tr(
-                                                                "Дополнительный блик от датчика наклона (выключен по умолчанию для экономии заряда)",
-                                                                "Optional highlight from tilt sensor (off by default to save battery)",
-                                                            ),
-                                                            style = MaterialTheme.typography.bodySmall,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        )
-                                                    }
-                                                    Switch(
-                                                        checked = settings.glassTiltSpecular,
-                                                        onCheckedChange = { enabled ->
-                                                            hapticEngine.performToggle(view, enabled)
-                                                            onToggleGlassTiltSpecular(enabled)
-                                                        },
-                                                        modifier = Modifier.testTag("appearance_glass_tilt_switch"),
-                                                    )
-                                                }
-
-                                                CompactSettingsSliderRow(
-                                                    label = tr("Плотность стекла", "Glass density"),
-                                                    formatValue = { v -> "${(v * 100).roundToInt()}%" },
-                                                    value = settings.glassTintOpacity,
-                                                    valueRange = 0.10f..0.90f,
-                                                    onValueCommit = onUpdateGlassTint,
-                                                )
-                                                CompactSettingsSliderRow(
-                                                    label = tr("Контур граней", "Border highlight"),
-                                                    formatValue = { v -> "${(v * 100).roundToInt()}%" },
-                                                    value = settings.glassBorderHighlight,
-                                                    valueRange = 0.0f..1.0f,
-                                                    onValueCommit = onUpdateGlassBorder,
-                                                )
-                                                CompactSettingsSliderRow(
-                                                    label = tr("Размытие подложки окон", "Backdrop sheet blur"),
-                                                    formatValue = { v -> "${(v * 100).roundToInt()}%" },
-                                                    value = settings.glassBlurStrength,
-                                                    valueRange = 0.0f..1.0f,
-                                                    onValueCommit = onUpdateGlassBlur,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
                             item(key = "app_bottom_glow") {
                                 val glowEnabled = settings.glowBarMode != GlowBarMode.OFF
                                 AppearanceSectionCard(
-                                    title = tr("Живое нижнее свечение", "Living bottom glow"),
+                                    title = tr("Мягкое нижнее свечение", "Subtle bottom glow"),
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(14.dp),
@@ -1157,13 +612,13 @@ fun AppearanceSettingsScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = tr("Мягкое нижнее свечение", "Soft bottom ambient glow"),
+                                                    text = tr("Нижняя подсветка экрана", "Bottom edge ambient glow"),
                                                     style = MaterialTheme.typography.titleSmall,
                                                 )
                                                 Text(
                                                     text = tr(
-                                                        "Рассеянный мягкий свет у нижнего края экрана (как на экране знакомства) с плавной реакцией на действия.",
-                                                        "Soft diffused ambient light along the bottom edge (matching the welcome screen) with gentle action blooms.",
+                                                        "Деликатный рассеянный свет у нижнего края с плавной непрерывной анимацией без рывков.",
+                                                        "Subtle diffused light along the bottom edge with smooth continuous motion.",
                                                     ),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1187,31 +642,32 @@ fun AppearanceSettingsScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(96.dp)
+                                                .height(84.dp)
                                                 .clip(RoundedCornerShape(16.dp))
                                                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                                 .clickable(enabled = glowEnabled) {
                                                     hapticEngine.performSegmentTick(view)
-                                                    previewGlowCtrl.triggerSubtlePulse(originX = 0.5f, isConnect = true, strength = 1.15f)
-                                                    globalGlowCtrl?.triggerSubtlePulse(originX = 0.5f, isConnect = true, strength = 1.10f)
+                                                    previewGlowCtrl.triggerSubtlePulse(originX = 0.5f, isConnect = true, strength = 1.05f)
+                                                    globalGlowCtrl?.triggerSubtlePulse(originX = 0.5f, isConnect = true, strength = 1.0f)
                                                 },
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             if (glowEnabled) {
                                                 com.example.core.ui.effects.BottomAuroraGlow(
-                                                    intensity = settings.glowBarIntensity.coerceIn(0.20f, 1.0f),
+                                                    intensity = settings.glowBarIntensity.coerceIn(0.10f, 1.0f),
                                                     reactToVpn = settings.glowBarReactToVpn,
                                                     connectionState = uiState.connectionState,
+                                                    overrideCountryCode = if (settings.glowBarReactToVpn) previewFlagCode else null,
                                                     waterWaveController = previewGlowCtrl,
                                                     modifier = Modifier
                                                         .align(Alignment.BottomCenter)
                                                         .fillMaxWidth()
-                                                        .height(92.dp),
+                                                        .height(80.dp),
                                                 )
                                             }
                                             Text(
                                                 text = if (glowEnabled) {
-                                                    tr("Мягкое свечение активно • нажмите для проверки", "Soft glow active • tap to test pulse")
+                                                    tr("Нажмите для проверки импульса", "Tap to test gentle pulse")
                                                 } else {
                                                     tr("Свечение отключено", "Glow disabled")
                                                 },
@@ -1224,8 +680,8 @@ fun AppearanceSettingsScreen(
                                             CompactSettingsSliderRow(
                                                 label = tr("Яркость свечения", "Glow intensity"),
                                                 formatValue = { v -> "${(v * 100).roundToInt()}%" },
-                                                value = settings.glowBarIntensity,
-                                                valueRange = 0.20f..1.0f,
+                                                value = settings.glowBarIntensity.coerceIn(0.10f, 1.0f),
+                                                valueRange = 0.10f..1.0f,
                                                 onValueCommit = onUpdateGlowBarIntensity,
                                             )
                                             Row(
@@ -1234,13 +690,13 @@ fun AppearanceSettingsScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = tr("Реакция на статус VPN", "React to VPN state"),
+                                                        text = tr("Цвета флага подключённой страны", "Match connected country flag"),
                                                         style = MaterialTheme.typography.titleSmall,
                                                     )
                                                     Text(
                                                         text = tr(
-                                                            "Плавно меняет оттенок при подключении, ожидании сети и ошибках",
-                                                            "Softly shifts hue on connect, waiting for network, and errors",
+                                                            "Подстраивает оттенки свечения под флаг активного VPN-сервера, а также под ожидание сети и ошибки",
+                                                            "Adapts glow hues to the active VPN server's country flag, plus waiting and error states",
                                                         ),
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1260,57 +716,230 @@ fun AppearanceSettingsScreen(
                                 }
                             }
 
-                            item(key = "app_solar_light") {
-                            AppearanceSectionCard(title = tr("Адаптивный свет (время суток)", "Circadian ambient light")) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
+                            item(key = "app_useful_controls") {
+                                AppearanceSectionCard(title = tr("Индикаторы и поведение VPN", "VPN indicators & behavior")) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(tr("Свет от времени суток", "Time-of-day ambient light"), style = MaterialTheme.typography.titleSmall)
-                                            Text(
-                                                text = tr(
-                                                    "Подстройка тона фона по времени суток: нейтральный днём и тёплое приглушение вечером (выкл. по умолчанию)",
-                                                    "Adjusts backdrop tone by time of day: neutral by day and warm dimming at night (off by default)",
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = tr("Скорость трафика в уведомлении", "Live speed in notification"),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = tr(
+                                                        "Отображает текущую скорость приёма и отдачи в шторке Android",
+                                                        "Shows real-time download and upload speed in the notification shade",
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Switch(
+                                                checked = settings.showTrafficInNotification,
+                                                onCheckedChange = { enabled ->
+                                                    hapticEngine.performToggle(view, enabled)
+                                                    onToggleTrafficNotification(enabled)
+                                                },
+                                                modifier = Modifier.testTag("appearance_notif_speed_switch"),
                                             )
                                         }
-                                        Switch(
-                                            checked = settings.enableSolarAtmosphere,
-                                            onCheckedChange = {
-                                                hapticEngine.performToggle(view, it)
-                                                onToggleSolarAtmosphere(it)
-                                            },
-                                            modifier = Modifier.testTag("appearance_solar_master_switch"),
-                                        )
-                                    }
 
-                                    AnimatedVisibility(visible = settings.enableSolarAtmosphere) {
-                                        CompactSettingsSliderRow(
-                                            label = tr("Интенсивность света", "Lighting intensity"),
-                                            formatValue = { v -> "${(v * 100).roundToInt()}%" },
-                                            value = settings.solarAtmosphereIntensity,
-                                            valueRange = 0.25f..2.0f,
-                                            onValueCommit = onUpdateSolarAtmosphereIntensity,
-                                        )
-                                    }
+                                        SettingsDivider()
 
-                                    Text(
-                                        text = tr(
-                                            "Работает полностью локально по системным часам устройства - без геолокации, сети и лишней нагрузки на батарею.",
-                                            "Computed 100% locally from device clock - zero location access, network traffic, or battery overhead.",
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = tr("График скорости на главном экране", "Live speed graph on Home"),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = tr(
+                                                        "Показывает живой график загрузки и отдачи при активном подключении",
+                                                        "Displays a live download/upload chart while connected",
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Switch(
+                                                checked = settings.showSpeedGraph,
+                                                onCheckedChange = { enabled ->
+                                                    hapticEngine.performToggle(view, enabled)
+                                                    onToggleShowSpeedGraph(enabled)
+                                                },
+                                                modifier = Modifier.testTag("appearance_speed_graph_switch"),
+                                            )
+                                        }
+
+                                        SettingsDivider()
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = tr("Статус-пилюля VPN (Live Activity)", "VPN status pill (Live Activity)"),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = tr(
+                                                        "Компактный чип состояния туннеля в строке статуса (Android 16+ / поддерживаемые оболочки)",
+                                                        "Compact tunnel status chip in the status bar on supported Android builds",
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Switch(
+                                                checked = settings.showLiveActivityPill,
+                                                onCheckedChange = { enabled ->
+                                                    hapticEngine.performToggle(view, enabled)
+                                                    onToggleLiveActivityPill(enabled)
+                                                },
+                                                modifier = Modifier.testTag("appearance_live_pill_switch"),
+                                            )
+                                        }
+
+                                        AnimatedVisibility(visible = settings.showLiveActivityPill) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = tr("Скорость внутри статус-пилюли", "Speed inside status pill"),
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                    )
+                                                    Text(
+                                                        text = tr(
+                                                            "Показывает суммарный трафик прямо в компактном индикаторе",
+                                                            "Displays live throughput directly inside the compact pill",
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Switch(
+                                                    checked = settings.showSpeedInLiveActivityPill,
+                                                    onCheckedChange = { enabled ->
+                                                        hapticEngine.performToggle(view, enabled)
+                                                        onToggleShowSpeedInLiveActivityPill(enabled)
+                                                    },
+                                                    modifier = Modifier.testTag("appearance_live_pill_speed_switch"),
+                                                )
+                                            }
+                                        }
+
+                                        SettingsDivider()
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = tr("Автопереход на резервный сервер", "Auto-failover to backup server"),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = tr(
+                                                        "При обрыве автоматически пробует следующий рабочий сервер (если не закреплён конкретный)",
+                                                        "Automatically falls back to another working server on failure unless a server is manually pinned",
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Switch(
+                                                checked = settings.autoFailoverServer,
+                                                onCheckedChange = { enabled ->
+                                                    hapticEngine.performToggle(view, enabled)
+                                                    onToggleAutoFailoverServer(enabled)
+                                                },
+                                                modifier = Modifier.testTag("appearance_auto_failover_switch"),
+                                            )
+                                        }
+
+                                        SettingsDivider()
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = tr("Автозапуск VPN при загрузке", "Auto-start VPN on boot"),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = tr(
+                                                        "Восстанавливает защищённое соединение сразу после перезагрузки устройства",
+                                                        "Restores the VPN tunnel automatically after device reboot",
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Switch(
+                                                checked = settings.autoStartOnBoot,
+                                                onCheckedChange = { enabled ->
+                                                    hapticEngine.performToggle(view, enabled)
+                                                    onToggleAutoStartOnBoot(enabled)
+                                                },
+                                                modifier = Modifier.testTag("appearance_autostart_boot_switch"),
+                                            )
+                                        }
+
+                                        SettingsDivider()
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = tr("Держать туннель при смахивании", "Keep alive when swiped away"),
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                Text(
+                                                    text = tr(
+                                                        "VPN продолжает работать в фоне, даже если закрыть карточку приложения из недавних",
+                                                        "Keeps the VPN tunnel running in the background if the app is swiped from Recents",
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Switch(
+                                                checked = settings.keepAliveOnTaskRemoved,
+                                                onCheckedChange = { enabled ->
+                                                    hapticEngine.performToggle(view, enabled)
+                                                    onToggleKeepAliveOnTaskRemoved(enabled)
+                                                },
+                                                modifier = Modifier.testTag("appearance_keep_alive_switch"),
+                                            )
+                                        }
+                                    }
                                 }
-                            }
                             }
 
                             item(key = "app_haptics_notif") {
@@ -1543,270 +1172,6 @@ fun AppearanceSettingsScreen(
                                     }
                                 }
                                 }
-                            }
-                        }
-
-                        AppearanceTab.WEATHER -> {
-                            item(key = "app_weather_material_banner") {
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.56f),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("weather_material_info_banner"),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier
-                                                .padding(top = 2.dp)
-                                                .size(20.dp),
-                                        )
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Text(
-                                                text = tr("Атмосфера Material 3 (по желанию)", "Optional Material 3 Atmosphere"),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            )
-                                            Text(
-                                                text = tr(
-                                                    "Погода и свет времени суток выключены по умолчанию - это исключительно визуальные градиенты. Режим «Авто» здесь - единственное место в приложении, где по вашему желанию может запрашиваться примерная геолокация; любой режим можно выбрать вручную без разрешений.",
-                                                    "Weather and time-of-day lighting are off by default and purely visual Material 3 gradients. Auto Weather here is the only place in the app that may optionally request approximate location; any style can also be chosen manually with zero permissions.",
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            item(key = "app_weather_effects") {
-                            var lastChosenWeather by remember {
-                                mutableStateOf(
-                                    settings.weatherEffectMode.takeIf { it != WeatherEffectMode.OFF }
-                                        ?: WeatherEffectMode.RAIN,
-                                )
-                            }
-                            LaunchedEffect(settings.weatherEffectMode) {
-                                if (settings.weatherEffectMode != WeatherEffectMode.OFF) {
-                                    lastChosenWeather = settings.weatherEffectMode
-                                }
-                            }
-                            val isWeatherOn = settings.weatherEffectMode != WeatherEffectMode.OFF
-
-                            AppearanceSectionCard(title = tr("Погода и свет времени суток", "Weather & time-of-day atmosphere")) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    // Master Weather ON/OFF Switch
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = tr("Атмосфера и погода (Material 3 Expressive)", "Weather atmosphere (Material 3 Expressive)"),
-                                                style = MaterialTheme.typography.titleSmall,
-                                            )
-                                            Text(
-                                                text = if (isWeatherOn) {
-                                                    tr(
-                                                        "Активно: ${settings.weatherEffectMode.localizedShortTitle()} · адаптивные слои глубины и частиц в палитре Material 3",
-                                                        "Active: ${settings.weatherEffectMode.localizedShortTitle()} · adaptive depth & particle layers in Material 3 palette",
-                                                    )
-                                                } else {
-                                                    tr(
-                                                        "Выключено по умолчанию - необязательный визуальный слой, раскрывающий глубину и динамическую палитру Google Material 3 Expressive",
-                                                        "Off by default - optional visual showcase highlighting the depth and dynamic palette potential of Google Material 3 Expressive",
-                                                    )
-                                                },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Switch(
-                                            checked = isWeatherOn,
-                                            onCheckedChange = { enabled ->
-                                                hapticEngine.performToggle(view, enabled)
-                                                if (enabled) {
-                                                    val target = lastChosenWeather.takeIf { it != WeatherEffectMode.OFF }
-                                                        ?: WeatherEffectMode.RAIN
-                                                    onSelectWeatherEffectMode(target)
-                                                } else {
-                                                    onSelectWeatherEffectMode(WeatherEffectMode.OFF)
-                                                }
-                                            },
-                                            modifier = Modifier.testTag("weather_master_switch"),
-                                        )
-                                    }
-
-                                    SettingsDivider()
-
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        WeatherEffectMode.entries.forEach { mode ->
-                                            FilterChip(
-                                                selected = settings.weatherEffectMode == mode,
-                                                onClick = {
-                                                    hapticEngine.performSegmentTick(view)
-                                                    onSelectWeatherEffectMode(mode)
-                                                    if (mode == WeatherEffectMode.AUTO_LOCATION &&
-                                                        ContextCompat.checkSelfPermission(
-                                                            context,
-                                                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                                                        ) != PackageManager.PERMISSION_GRANTED
-                                                    ) {
-                                                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                                    }
-                                                },
-                                                label = { Text(mode.localizedShortTitle()) },
-                                            )
-                                        }
-                                    }
-
-                                    if (settings.weatherEffectMode == WeatherEffectMode.AUTO_LOCATION) {
-                                        val hasLoc = ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                text = if (!hasLoc) {
-                                                    tr(
-                                                        "Разрешите геолокацию устройства - погода определяется по координатам, а не по IP VPN.",
-                                                        "Allow device location - weather uses real coordinates instead of VPN IP.",
-                                                    )
-                                                } else {
-                                                    buildString {
-                                                        append(uiState.liveWeather.locationLabel)
-                                                        uiState.liveWeather.temperatureC?.let { append(" • %.1f°C".format(it)) }
-                                                        if (uiState.liveWeather.sourceName.isNotBlank()) {
-                                                            append(" • ${uiState.liveWeather.sourceName}")
-                                                        }
-                                                    }
-                                                },
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                if (!hasLoc) {
-                                                    OutlinedButton(
-                                                        onClick = {
-                                                            hapticEngine.performSegmentTick(view)
-                                                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                                        },
-                                                    ) {
-                                                        Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                        Spacer(Modifier.width(4.dp))
-                                                        Text(tr("Разрешить геолокацию", "Allow location"))
-                                                    }
-                                                }
-                                                FilledTonalButton(
-                                                    onClick = {
-                                                        hapticEngine.performSegmentTick(view)
-                                                        if (!hasLoc) {
-                                                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
-                                                        } else {
-                                                            onRefreshLiveWeather()
-                                                        }
-                                                    },
-                                                ) {
-                                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(tr("Обновить погоду", "Refresh weather"))
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Text(
-                                        text = settings.weatherEffectMode.localizedSubtitle(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-
-                                    AnimatedVisibility(visible = settings.weatherEffectMode != WeatherEffectMode.OFF) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            SettingsDivider()
-                                            CompactSettingsSliderRow(
-                                                label = tr("Интенсивность эффекта", "Effect intensity"),
-                                                formatValue = { v -> "${(v * 100).roundToInt()}%" },
-                                                value = settings.weatherIntensity,
-                                                valueRange = 0.25f..1.5f,
-                                                onValueCommit = onUpdateWeatherIntensity,
-                                            )
-                                            CompactSettingsSliderRow(
-                                                label = tr("Сила ветра и дрейфа", "Wind & drift strength"),
-                                                formatValue = { v -> "${(v * 100).roundToInt()}%" },
-                                                value = settings.weatherWindStrength,
-                                                valueRange = 0.0f..1.5f,
-                                                onValueCommit = onUpdateWeatherWindStrength,
-                                            )
-                                            CompactSettingsSliderRow(
-                                                label = tr("Глубина 3D-тумана и облаков", "3D fog & cloud depth"),
-                                                formatValue = { v -> "${(v * 100).roundToInt()}%" },
-                                                value = settings.weatherFogDepth,
-                                                valueRange = 0.25f..1.5f,
-                                                onValueCommit = onUpdateWeatherFogDepth,
-                                            )
-                                            Text(
-                                                text = tr(
-                                                    "Ползунки ветра и 3D-тумана естественно комбинируются с дождём, снегом, грозой и градом",
-                                                    "Wind and 3D fog sliders organically combine with rain, snow, storm, and hail",
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(tr("Тактильные капли, град и гром", "Rain, hail & thunder haptics"), style = MaterialTheme.typography.titleSmall)
-                                                    Text(
-                                                        text = tr("Точный микроимпульс в момент удара капли/градины и раскатов грома", "Micro-pulses synced with droplet impacts and thunder"),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                                Switch(
-                                                    checked = settings.enableWeatherHaptics,
-                                                    onCheckedChange = {
-                                                        hapticEngine.performToggle(view, it)
-                                                        onToggleWeatherHaptics(it)
-                                                    },
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             }
                         }
 

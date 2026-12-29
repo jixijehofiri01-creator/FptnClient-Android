@@ -72,6 +72,11 @@ import com.example.domain.model.VpnSettings
 import com.example.core.haptics.HapticEngine
 import com.example.core.ui.components.SettingsCardGroup
 import com.example.core.ui.components.SettingsDivider
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedBannerTone
+import com.example.core.ui.components.UnifiedButtonStyle
+import com.example.core.ui.components.UnifiedCard
+import com.example.core.ui.components.UnifiedInfoBanner
 import com.example.core.ui.localization.localizedDescription
 import com.example.core.ui.localization.localizedSubtitle
 import com.example.core.ui.localization.localizedTitle
@@ -155,6 +160,7 @@ fun DnsSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .padding(horizontal = 20.dp)
                 .testTag("dns_lazy_list"),
             contentPadding = PaddingValues(top = 4.dp, bottom = 56.dp),
@@ -194,81 +200,17 @@ fun DnsSettingsScreen(
                     DnsMode.ADBLOCK_DNS -> tr("Блок рекламы", "AdBlock")
                     DnsMode.CUSTOM_IPV4 -> "IPv4"
                 }
-                Card(
+                UnifiedInfoBanner(
+                    icon = if (settings.dnsMode == DnsMode.ADBLOCK_DNS) Icons.Rounded.Shield else Icons.Rounded.Dns,
+                    title = settings.dnsMode.localizedTitle(),
+                    subtitle = tr("Активный DNS", "Active DNS"),
+                    monoDetail = activeEndpoint,
+                    badge = activeBadge,
+                    tone = UnifiedBannerTone.INFO,
                     modifier = Modifier
-                        .fillMaxWidth()
                         .widthIn(max = 600.dp)
                         .testTag("dns_active_status_card"),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.56f),
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (settings.dnsMode == DnsMode.ADBLOCK_DNS) {
-                                    Icons.Rounded.Shield
-                                } else {
-                                    Icons.Rounded.Dns
-                                },
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(9.dp),
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = tr("Активный DNS", "Active DNS"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                                ) {
-                                    Text(
-                                        text = activeBadge,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = settings.dnsMode.localizedTitle(),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = activeEndpoint,
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                )
             }
 
             // Section 1: Mutually-exclusive DNS mode selector (eliminates Smart DNS + AdBlock conflict!)
@@ -337,20 +279,15 @@ fun DnsSettingsScreen(
 
             if (ManualOverrideKey.DNS in settings.manualOverrides) {
                 item {
-                    Card(
+                    UnifiedCard(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.56f),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
                             .widthIn(max = 600.dp)
                             .testTag("dns_forced_banner"),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f),
-                        ),
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -375,17 +312,16 @@ fun DnsSettingsScreen(
                                     color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
                                 )
                             }
-                            FilledTonalButton(
+                            UnifiedActionButton(
+                                label = tr("Авто", "Auto"),
+                                icon = Icons.Rounded.LockOpen,
+                                style = UnifiedButtonStyle.TONAL,
+                                testTag = "dns_reset_override_button",
                                 onClick = {
                                     hapticEngine.performToggle(view, enabled = false)
                                     onResetDnsOverride()
                                 },
-                                modifier = Modifier.testTag("dns_reset_override_button"),
-                            ) {
-                                Icon(Icons.Rounded.LockOpen, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(tr("Авто", "Auto"))
-                            }
+                            )
                         }
                     }
                 }
@@ -394,91 +330,60 @@ fun DnsSettingsScreen(
             // Section 2A: Smart DNS Catalog (only when SMART_DNS_DOH is selected)
             if (settings.dnsMode == DnsMode.SMART_DNS_DOH) {
                 item {
-                    Card(
+                    UnifiedCard(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
                         modifier = Modifier
-                            .fillMaxWidth()
                             .widthIn(max = 600.dp)
                             .tourAnchor("dns_catalog_card"),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                        ),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = tr("Как выбрать свой DNS?", "How to pick a custom DNS?"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                )
-                            }
-                            Text(
-                                text = tr(
-                                    "Специальные DoH-резолверы, которые открывают доступ к ChatGPT, Gemini, Claude, Grok и Copilot без потери скорости на обычных сайтах. Международные адреса (без .ru) реже попадают под локальные сбои маршрутизации.",
-                                    "Specialized DoH resolvers inside the tunnel that unlock ChatGPT, Gemini, Claude, Grok, and Copilot without slowing down regular traffic. Non-.ru endpoints are less affected by local routing issues.",
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f),
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
                             )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Button(
-                                    onClick = {
-                                        hapticEngine.performSuccess(view)
-                                        onPingSmartDns(true)
-                                    },
-                                    enabled = !uiState.isPingingDns,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("dns_find_fastest_button"),
-                                ) {
-                                    if (uiState.isPingingDns) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(tr("Проверка…", "Testing…"))
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Bolt,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(tr("Найти быстрейший", "Find fastest"), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-
-                                FilledTonalButton(
-                                    onClick = {
-                                        hapticEngine.performNavigationClick(view)
-                                        showAddForm = !showAddForm
-                                    },
-                                    modifier = Modifier
-                                        .height(48.dp)
-                                        .testTag("dns_toggle_add_form_button"),
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(tr("Свой", "Add"))
-                                }
-                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = tr("Как выбрать свой DNS?", "How to pick a custom DNS?"),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Text(
+                            text = tr(
+                                "Внешние DoH-резолверы внутри туннеля помогают открывать зарубежные сервисы без потери скорости на обычных сайтах. Международные адреса (без .ru) реже попадают под локальные сбои маршрутизации.",
+                                "External DoH resolvers inside the tunnel improve access to international services without slowing down regular traffic. Non-.ru endpoints are less affected by local routing issues.",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            UnifiedActionButton(
+                                label = if (uiState.isPingingDns) tr("Проверка…", "Testing…") else tr("Найти быстрейший", "Find fastest"),
+                                icon = Icons.Rounded.Bolt,
+                                style = UnifiedButtonStyle.PRIMARY,
+                                loading = uiState.isPingingDns,
+                                testTag = "dns_find_fastest_button",
+                                onClick = {
+                                    hapticEngine.performSuccess(view)
+                                    onPingSmartDns(true)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            UnifiedActionButton(
+                                label = tr("Свой", "Add"),
+                                icon = Icons.Rounded.Add,
+                                style = UnifiedButtonStyle.TONAL,
+                                testTag = "dns_toggle_add_form_button",
+                                onClick = {
+                                    hapticEngine.performNavigationClick(view)
+                                    showAddForm = !showAddForm
+                                },
+                            )
                         }
                     }
                 }
@@ -486,64 +391,51 @@ fun DnsSettingsScreen(
                 // Inline Add Custom DNS Form
                 item {
                     AnimatedVisibility(visible = showAddForm) {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 600.dp),
-                            shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
+                        UnifiedCard(
+                            modifier = Modifier.widthIn(max = 600.dp),
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(
-                                    text = tr(
-                                        "Добавить свой DNS (DoH / DoT / IPv4)",
-                                        "Add custom DNS (DoH / DoT / IPv4)",
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                OutlinedTextField(
-                                    value = newDnsTitle,
-                                    onValueChange = { newDnsTitle = it },
-                                    label = { Text(tr("Название (необязательно)", "Name (optional)")) },
-                                    placeholder = { Text(tr("Мой DNS", "My DNS")) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("dns_custom_title_input"),
-                                )
-                                OutlinedTextField(
-                                    value = newDnsUrl,
-                                    onValueChange = { newDnsUrl = it },
-                                    label = { Text(tr("DoH URL, DoT домен или IPv4", "DoH URL, DoT host, or IPv4")) },
-                                    placeholder = { Text("https://magicinfo.art/dns-query") },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("dns_custom_url_input"),
-                                )
-                                Button(
-                                    onClick = {
-                                        hapticEngine.performSuccess(view)
-                                        onAddCustomDnsEntry(newDnsTitle, newDnsUrl)
-                                        newDnsTitle = ""
-                                        newDnsUrl = ""
-                                        showAddForm = false
-                                    },
-                                    enabled = newDnsUrl.isNotBlank(),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("dns_custom_add_submit"),
-                                ) {
-                                    Text(tr("Сохранить и выбрать", "Save & select"))
-                                }
-                            }
+                            Text(
+                                text = tr(
+                                    "Добавить свой DNS (DoH / DoT / IPv4)",
+                                    "Add custom DNS (DoH / DoT / IPv4)",
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            OutlinedTextField(
+                                value = newDnsTitle,
+                                onValueChange = { newDnsTitle = it },
+                                label = { Text(tr("Название (необязательно)", "Name (optional)")) },
+                                placeholder = { Text(tr("Мой DNS", "My DNS")) },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dns_custom_title_input"),
+                            )
+                            OutlinedTextField(
+                                value = newDnsUrl,
+                                onValueChange = { newDnsUrl = it },
+                                label = { Text(tr("DoH URL, DoT домен или IPv4", "DoH URL, DoT host, or IPv4")) },
+                                placeholder = { Text("https://magicinfo.art/dns-query") },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("dns_custom_url_input"),
+                            )
+                            UnifiedActionButton(
+                                label = tr("Сохранить и выбрать", "Save & select"),
+                                style = UnifiedButtonStyle.PRIMARY,
+                                enabled = newDnsUrl.isNotBlank(),
+                                testTag = "dns_custom_add_submit",
+                                onClick = {
+                                    hapticEngine.performSuccess(view)
+                                    onAddCustomDnsEntry(newDnsTitle, newDnsUrl)
+                                    newDnsTitle = ""
+                                    newDnsUrl = ""
+                                    showAddForm = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     }
                 }
@@ -570,8 +462,8 @@ fun DnsSettingsScreen(
                             val count = settings.savedDnsEntries.count { it.category == cat }
                             if (count > 0) {
                                 val shortLabel = when (cat) {
-                                    DnsCategory.INTERNATIONAL_AI -> tr("Международные ($count)", "Global ($count)")
-                                    DnsCategory.RU_ZONE_AI -> tr("Зона .ru ($count)", ".ru zone ($count)")
+                                    DnsCategory.INTERNATIONAL -> tr("Международные ($count)", "Global ($count)")
+                                    DnsCategory.RU_ZONE -> tr("Зона .ru ($count)", ".ru zone ($count)")
                                     DnsCategory.PUBLIC_RESERVE -> tr("Базовые ($count)", "Public ($count)")
                                     DnsCategory.CUSTOM -> tr("Свои ($count)", "Custom ($count)")
                                 }
@@ -614,28 +506,19 @@ fun DnsSettingsScreen(
                     items(entries, key = { it.id }) { entry ->
                         val isSelected = settings.customDnsUrl.equals(entry.urlOrHost, ignoreCase = true)
                         val rtt = uiState.dnsPingResults[entry.id]
-                        Card(
+                        UnifiedCard(
+                            selected = isSelected,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            onClick = {
+                                hapticEngine.performToggle(view, enabled = true)
+                                onSelectDnsEntry(entry)
+                            },
                             modifier = Modifier
-                                .fillMaxWidth()
                                 .widthIn(max = 600.dp)
-                                .testTag("dns_entry_${entry.id}")
-                                .clickable {
-                                    hapticEngine.performToggle(view, enabled = true)
-                                    onSelectDnsEntry(entry)
-                                },
-                            shape = MaterialTheme.shapes.large,
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
-                            ),
+                                .testTag("dns_entry_${entry.id}"),
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Surface(
@@ -714,26 +597,22 @@ fun DnsSettingsScreen(
 
                 if (missingDefaultsCount > 0) {
                     item {
-                        OutlinedButton(
+                        UnifiedActionButton(
+                            label = tr(
+                                "Восстановить список DNS (+$missingDefaultsCount)",
+                                "Restore built-in DNS list (+$missingDefaultsCount)",
+                            ),
+                            icon = Icons.Rounded.Restore,
+                            style = UnifiedButtonStyle.OUTLINED,
+                            testTag = "dns_restore_defaults_button",
                             onClick = {
                                 hapticEngine.performSuccess(view)
                                 onRestoreDefaultDns()
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 600.dp)
-                                .height(48.dp)
-                                .testTag("dns_restore_defaults_button"),
-                        ) {
-                            Icon(Icons.Rounded.Restore, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                tr(
-                                    "Восстановить список DNS (+$missingDefaultsCount)",
-                                    "Restore built-in DNS list (+$missingDefaultsCount)",
-                                ),
-                            )
-                        }
+                                .widthIn(max = 600.dp),
+                        )
                     }
                 }
             }
@@ -741,97 +620,86 @@ fun DnsSettingsScreen(
             // Section 2B: Manual IPv4 DNS (only when CUSTOM_IPV4 is selected - never conflicting with DoH)
             if (settings.dnsMode == DnsMode.CUSTOM_IPV4) {
                 item {
-                    Card(
+                    UnifiedCard(
+                        contentPadding = PaddingValues(18.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
                             .widthIn(max = 600.dp)
                             .tourAnchor("dns_catalog_card"),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        ),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Text(
+                            text = tr("Классический IPv4 DNS", "Classic IPv4 DNS"),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = tr(
+                                "Передаётся напрямую в системный TUN-интерфейс (без локального DoH-прокси).",
+                                "Passed directly to the TUN interface (without local DoH proxy).",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = tr("Классический IPv4 DNS", "Classic IPv4 DNS"),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = tr(
-                                    "Передаётся напрямую в системный TUN-интерфейс (без локального DoH-прокси).",
-                                    "Passed directly to the TUN interface (without local DoH proxy).",
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                listOf(
-                                    Triple("Cloudflare", "1.1.1.1", "1.0.0.1"),
-                                    Triple("Google", "8.8.8.8", "8.8.4.4"),
-                                    Triple("Quad9", "9.9.9.9", "149.112.112.112"),
-                                    Triple("AdGuard", "94.140.14.14", "94.140.15.15"),
-                                ).forEach { (label, primary, secondary) ->
-                                    val isCurrent = dnsPrimaryInput.trim() == primary
-                                    FilterChip(
-                                        selected = isCurrent,
-                                        onClick = {
-                                            hapticEngine.performSegmentTick(view)
-                                            dnsPrimaryInput = primary
-                                            dnsSecondaryInput = secondary
-                                            onSaveIpv4Dns(primary, secondary)
-                                        },
-                                        label = {
-                                            Text(
-                                                text = "$label ($primary)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                            OutlinedTextField(
-                                value = dnsPrimaryInput,
-                                onValueChange = { dnsPrimaryInput = it },
-                                label = { Text(tr("Основной IPv4 DNS", "Primary IPv4 DNS")) },
-                                placeholder = { Text("1.1.1.1") },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("dns_ipv4_primary_input"),
-                            )
-                            OutlinedTextField(
-                                value = dnsSecondaryInput,
-                                onValueChange = { dnsSecondaryInput = it },
-                                label = { Text(tr("Резервный IPv4 DNS", "Secondary IPv4 DNS")) },
-                                placeholder = { Text("8.8.8.8") },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("dns_ipv4_secondary_input"),
-                            )
-                            Button(
-                                onClick = {
-                                    hapticEngine.performSuccess(view)
-                                    onSaveIpv4Dns(dnsPrimaryInput, dnsSecondaryInput)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("dns_ipv4_save_button"),
-                            ) {
-                                Text(tr("Сохранить IPv4 DNS", "Save IPv4 DNS"))
+                            listOf(
+                                Triple("Cloudflare", "1.1.1.1", "1.0.0.1"),
+                                Triple("Google", "8.8.8.8", "8.8.4.4"),
+                                Triple("Quad9", "9.9.9.9", "149.112.112.112"),
+                                Triple("AdGuard", "94.140.14.14", "94.140.15.15"),
+                            ).forEach { (label, primary, secondary) ->
+                                val isCurrent = dnsPrimaryInput.trim() == primary
+                                FilterChip(
+                                    selected = isCurrent,
+                                    onClick = {
+                                        hapticEngine.performSegmentTick(view)
+                                        dnsPrimaryInput = primary
+                                        dnsSecondaryInput = secondary
+                                        onSaveIpv4Dns(primary, secondary)
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "$label ($primary)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                        )
+                                    },
+                                )
                             }
                         }
+                        OutlinedTextField(
+                            value = dnsPrimaryInput,
+                            onValueChange = { dnsPrimaryInput = it },
+                            label = { Text(tr("Основной IPv4 DNS", "Primary IPv4 DNS")) },
+                            placeholder = { Text("1.1.1.1") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dns_ipv4_primary_input"),
+                        )
+                        OutlinedTextField(
+                            value = dnsSecondaryInput,
+                            onValueChange = { dnsSecondaryInput = it },
+                            label = { Text(tr("Резервный IPv4 DNS", "Secondary IPv4 DNS")) },
+                            placeholder = { Text("8.8.8.8") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dns_ipv4_secondary_input"),
+                        )
+                        UnifiedActionButton(
+                            label = tr("Сохранить IPv4 DNS", "Save IPv4 DNS"),
+                            style = UnifiedButtonStyle.PRIMARY,
+                            testTag = "dns_ipv4_save_button",
+                            onClick = {
+                                hapticEngine.performSuccess(view)
+                                onSaveIpv4Dns(dnsPrimaryInput, dnsSecondaryInput)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -839,49 +707,25 @@ fun DnsSettingsScreen(
             // Section 2C: Anchor fallback when AUTO_VPN or ADBLOCK_DNS is active so tutorial step highlights clearly
             if (settings.dnsMode == DnsMode.AUTO_VPN || settings.dnsMode == DnsMode.ADBLOCK_DNS) {
                 item {
-                    Card(
+                    UnifiedInfoBanner(
+                        icon = Icons.Rounded.Bolt,
+                        title = tr(
+                            "Хотите выбрать сервер из каталога (${VpnSettings.DEFAULT_DNS_ENTRIES.size} DoH) или замерить пинг?",
+                            "Want to pick from ${VpnSettings.DEFAULT_DNS_ENTRIES.size} DoH resolvers or test latency?",
+                        ),
+                        subtitle = tr(
+                            "Переключите режим на «Свой DNS (DoH)» — откроется полный каталог с замером задержки и выбором самого быстрого резолвера.",
+                            "Switch to Custom DNS (DoH) to browse the full catalog and benchmark the fastest resolver.",
+                        ),
+                        actionLabel = tr("Открыть каталог DoH DNS", "Open DoH DNS catalog"),
+                        onAction = {
+                            hapticEngine.performSegmentTick(view)
+                            onSelectDnsMode(DnsMode.SMART_DNS_DOH)
+                        },
                         modifier = Modifier
-                            .fillMaxWidth()
                             .widthIn(max = 600.dp)
                             .tourAnchor("dns_catalog_card"),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = tr(
-                                    "Хотите выбрать сервер из каталога (29 DoH) или замерить пинг?",
-                                    "Want to pick from 29 DoH resolvers or test latency?",
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = tr(
-                                    "Переключите режим на «Свой DNS (DoH)» - откроется полный каталог с поиском самого быстрого сервера для ChatGPT, Gemini и Claude.",
-                                    "Switch to Custom DNS (DoH) to browse the full catalog and benchmark the fastest resolver for AI services.",
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FilledTonalButton(
-                                onClick = {
-                                    hapticEngine.performSegmentTick(view)
-                                    onSelectDnsMode(DnsMode.SMART_DNS_DOH)
-                                },
-                                modifier = Modifier.fillMaxWidth().height(46.dp),
-                            ) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(tr("Открыть каталог DoH DNS", "Open DoH DNS catalog"))
-                            }
-                        }
-                    }
+                    )
                 }
             }
 

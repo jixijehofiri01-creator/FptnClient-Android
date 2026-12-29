@@ -197,7 +197,7 @@ fun RootSettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = when {
-                                        isPersistentAlive -> tr("Root-сессия активна", "Root session active")
+                                        isPersistentAlive -> tr("Root активен", "Root active")
                                         uiState.isRootAvailable -> tr("Root-доступ выдан", "Root access granted")
                                         else -> tr("Root-доступ не получен", "Root access not granted")
                                     },
@@ -207,8 +207,8 @@ fun RootSettingsScreen(
                                 Text(
                                     text = if (rootReady) {
                                         tr(
-                                            "Постоянная сессия su без повторных запросов",
-                                            "Persistent su session without repeated prompts",
+                                            "Права su подтверждены",
+                                            "su access verified",
                                         )
                                     } else {
                                         uiState.rootProbeDetail.ifBlank {

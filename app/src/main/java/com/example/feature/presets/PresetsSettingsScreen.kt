@@ -102,6 +102,7 @@ import com.example.domain.model.VpnSettings
 import com.example.domain.vpn.WatchdogSensitivity
 import com.example.core.haptics.HapticEngine
 import com.example.core.ui.components.SettingsCardGroup
+import com.example.core.ui.components.standardCardBorder
 import com.example.core.ui.localization.LocalIsRussian
 import com.example.core.ui.localization.localizedName
 import com.example.core.ui.localization.localizedShortTitle
@@ -364,6 +365,7 @@ fun PresetsSettingsScreen(
                             .then(if (idx == 0) Modifier.tourAnchor("presets_list_section") else Modifier)
                             .testTag("preset_card_${preset.id}"),
                         shape = MaterialTheme.shapes.large,
+                        border = standardCardBorder(selected = isActive),
                         colors = CardDefaults.cardColors(
                             containerColor = if (isActive) {
                                 MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
@@ -1289,7 +1291,7 @@ private fun PresetEditorDialog(
                                 onClick = { bypassRegionOverride = null },
                                 label = { Text(tr("Не менять", "Keep current")) },
                             )
-                            BypassRegion.selectableEntries.forEach { region ->
+                            BypassRegion.selectableEntriesFor(isRootAvailable).forEach { region ->
                                 val rLabel = region.localizedTitle().substringBefore(" (")
                                 FilterChip(
                                     selected = bypassRegionOverride == region,

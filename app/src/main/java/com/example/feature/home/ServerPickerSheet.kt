@@ -52,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,12 +108,18 @@ fun ServerPickerSheet(
         servers.map { it.profileName }.filter { it.isNotBlank() }.distinct()
     }
     var selectedProfileFilter by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(profileNames) {
+        if (selectedProfileFilter != null && (profileNames.size <= 1 || selectedProfileFilter !in profileNames)) {
+            selectedProfileFilter = null
+        }
+    }
+    val activeProfileFilter = selectedProfileFilter?.takeIf { profileNames.size > 1 && it in profileNames }
     var searchQuery by remember { mutableStateOf("") }
 
-    val filteredServers = remember(servers, selectedProfileFilter, searchQuery, sortOrder) {
+    val filteredServers = remember(servers, activeProfileFilter, searchQuery, sortOrder) {
         val q = searchQuery.trim().lowercase()
         val base = servers.filter { srv ->
-            (selectedProfileFilter == null || srv.profileName == selectedProfileFilter) &&
+            (activeProfileFilter == null || srv.profileName == activeProfileFilter) &&
                 (q.isEmpty() ||
                     srv.displayTitle.lowercase().contains(q) ||
                     srv.host.lowercase().contains(q))

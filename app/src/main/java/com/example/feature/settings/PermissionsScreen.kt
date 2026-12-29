@@ -48,6 +48,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.core.haptics.HapticEngine
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedButtonStyle
+import com.example.core.ui.components.UnifiedCard
 import com.example.core.ui.localization.tr
 import com.example.feature.shared.FptnUiState
 
@@ -187,8 +191,44 @@ fun PermissionsScreen(
 
     var vpnGranted by remember { mutableStateOf(checkVpn()) }
     var notifGranted by remember { mutableStateOf(checkNotif()) }
+    var hasRequestedNotif by rememberSaveable { mutableStateOf(false) }
     var batteryUnrestricted by remember { mutableStateOf(checkBattery()) }
     var showBatteryGuide by remember { mutableStateOf(!batteryUnrestricted) }
+
+    fun findHostActivity(): android.app.Activity? {
+        var ctx = context
+        while (ctx is android.content.ContextWrapper) {
+            if (ctx is android.app.Activity) return ctx
+            ctx = ctx.baseContext
+        }
+        return null
+    }
+
+    fun openNotificationSettings() {
+        val opened = runCatching {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                }
+            }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (!opened) {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", context.packageName, null)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    },
+                )
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -214,10 +254,30 @@ fun PermissionsScreen(
         )
     }
 
+    val notifDisabledInSettingsMsg = tr(
+        "Уведомления запрещены в системе. Открываем настройки приложения…",
+        "Notifications are disabled in Android settings. Opening app settings…",
+    )
+
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         notifGranted = granted
+        hasRequestedNotif = true
+        if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val activity = findHostActivity()
+            val canAskAgain = activity?.let {
+                androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+                    it,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                )
+            } ?: false
+            if (!canAskAgain) {
+                onShowMessage(notifDisabledInSettingsMsg)
+                openNotificationSettings()
+                return@rememberLauncherForActivityResult
+            }
+        }
         onShowMessage(
             context.getString(
                 if (granted) R.string.perm_notif_granted_msg else R.string.perm_notif_denied_msg,
@@ -291,23 +351,29 @@ fun PermissionsScreen(
                     onAction = {
                         hapticEngine.performNavigationClick(view)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            val activity = findHostActivity()
+                            val showRationale = activity?.let {
+                                androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+                                    it,
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                )
+                            } ?: false
+                            if (hasRequestedNotif && !showRationale) {
+                                openNotificationSettings()
+                            } else {
+                                hasRequestedNotif = true
+                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         }
                     },
                 )
 
                 // Battery Optimization card with direct App Info launcher + concise OEM guide
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
+                UnifiedCard(
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
@@ -337,7 +403,12 @@ fun PermissionsScreen(
                                 "Откройте Настройки -> Приложения -> FPTN VPN -> Батарея -> Без ограничений",
                                 "Open Settings -> Apps -> FPTN VPN -> Battery -> Unrestricted",
                             )
-                            FilledTonalButton(
+                            UnifiedActionButton(
+                                label = stringResource(
+                                    if (batteryUnrestricted) R.string.perm_action_configured else R.string.perm_action_open,
+                                ),
+                                style = UnifiedButtonStyle.TONAL,
+                                testTag = "perm_battery_button",
                                 onClick = {
                                     hapticEngine.performNavigationClick(view)
                                     val opened = openAppBatterySettings(context)
@@ -346,14 +417,7 @@ fun PermissionsScreen(
                                         onShowMessage(openFailedMsg)
                                     }
                                 },
-                                modifier = Modifier.testTag("perm_battery_button"),
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (batteryUnrestricted) R.string.perm_action_configured else R.string.perm_action_open,
-                                    ),
-                                )
-                            }
+                            )
                         }
 
                         Row(
@@ -365,7 +429,10 @@ fun PermissionsScreen(
                                 "Список батареи недоступен на этой прошивке - следуйте инструкции ниже",
                                 "Battery list is unavailable on this ROM - follow the guide below",
                             )
-                            OutlinedButton(
+                            UnifiedActionButton(
+                                label = tr("Общий список батареи", "All battery apps"),
+                                style = UnifiedButtonStyle.OUTLINED,
+                                testTag = "perm_battery_all_list_button",
                                 onClick = {
                                     hapticEngine.performNavigationClick(view)
                                     val opened = runCatching {
@@ -380,13 +447,7 @@ fun PermissionsScreen(
                                         onShowMessage(allBatteryFailedMsg)
                                     }
                                 },
-                                modifier = Modifier.testTag("perm_battery_all_list_button"),
-                            ) {
-                                Text(
-                                    tr("Общий список батареи", "All battery apps"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
+                            )
                             TextButton(
                                 onClick = {
                                     hapticEngine.performSegmentTick(view)
@@ -513,17 +574,11 @@ private fun PermissionStatusCard(
     testTag: String,
     onAction: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
+    UnifiedCard(
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(18.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -536,13 +591,13 @@ private fun PermissionStatusCard(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            FilledTonalButton(
-                onClick = onAction,
+            UnifiedActionButton(
+                label = actionLabel,
+                style = UnifiedButtonStyle.TONAL,
                 enabled = actionEnabled,
-                modifier = Modifier.testTag(testTag),
-            ) {
-                Text(actionLabel)
-            }
+                testTag = testTag,
+                onClick = onAction,
+            )
         }
     }
 }

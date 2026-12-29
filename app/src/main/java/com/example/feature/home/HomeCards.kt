@@ -170,8 +170,11 @@ import com.example.core.ui.localization.localizedShortTitle
 import com.example.core.ui.localization.localizedSubtitle
 import com.example.core.ui.localization.localizedTitle
 import com.example.core.ui.localization.tr
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedButtonStyle
+import com.example.core.ui.components.UnifiedCard
+import com.example.core.ui.components.standardCardBorder
 import com.example.core.ui.effects.GlassTier
-import com.example.core.ui.effects.glassBorderStroke
 import com.example.core.ui.effects.glassContainerColor
 import com.example.core.ui.effects.glassSurfaceEffect
 import com.example.core.ui.theme.LocalReducedMotion
@@ -215,11 +218,6 @@ fun ActiveServerSelectorCard(
             pressedRadius = 18.dp,
         )
         val cs = MaterialTheme.colorScheme
-        val oledBorder = if (cs.background.red + cs.background.green + cs.background.blue < 0.01f) {
-            BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f))
-        } else {
-            null
-        }
         Card(
             modifier = Modifier
                 .weight(1f)
@@ -233,7 +231,7 @@ fun ActiveServerSelectorCard(
                     onClick = onOpenPicker,
                 ),
             shape = selectorShape,
-            border = glassBorderStroke(tier = GlassTier.HERO) ?: oledBorder,
+            border = standardCardBorder(selected = isPickerOpen, tier = GlassTier.HERO),
             colors = CardDefaults.cardColors(
                 containerColor = glassContainerColor(cs.surfaceContainerLow, tier = GlassTier.HERO),
             ),
@@ -496,19 +494,13 @@ fun MissingPermissionsBanner(
         if (missingVpnConsent) add(reasonVpn)
     }.joinToString(", ")
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_permissions_banner"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        ),
+    UnifiedCard(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+        contentPadding = PaddingValues(14.dp),
+        modifier = Modifier.testTag("home_permissions_banner"),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -590,19 +582,13 @@ fun RootRevokedWarningBanner(
     onRecheckRoot: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_root_revoked_banner"),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-        ),
+    UnifiedCard(
+        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.76f),
+        contentPadding = PaddingValues(14.dp),
+        modifier = Modifier.testTag("home_root_revoked_banner"),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -648,21 +634,14 @@ fun RootRevokedWarningBanner(
 fun EmptyTokenStateCard(
     onAddToken: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_empty_token_card")
-            .glassSurfaceEffect(cornerRadius = 28.dp, tier = GlassTier.HERO, variantSeed = 2),
-        shape = MaterialTheme.shapes.large,
-        border = glassBorderStroke(tier = GlassTier.HERO),
-        colors = CardDefaults.cardColors(
-            containerColor = glassContainerColor(MaterialTheme.colorScheme.surfaceContainerLow, tier = GlassTier.HERO),
-        ),
+    UnifiedCard(
+        tier = GlassTier.HERO,
+        variantSeed = 2,
+        contentPadding = PaddingValues(20.dp),
+        modifier = Modifier.testTag("home_empty_token_card"),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(
@@ -694,7 +673,11 @@ fun EmptyTokenStateCard(
             )
             val context = LocalContext.current
             Spacer(modifier = Modifier.height(16.dp))
-            FilledTonalButton(
+            UnifiedActionButton(
+                label = stringResource(R.string.home_get_token_bot_action),
+                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                style = UnifiedButtonStyle.TONAL,
+                testTag = "home_open_official_bot_button",
                 onClick = {
                     val opened = runCatching {
                         val intent = Intent(
@@ -719,35 +702,17 @@ fun EmptyTokenStateCard(
                         ).show()
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("home_open_official_bot_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.home_get_token_bot_action))
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(modifier = Modifier.height(10.dp))
-            Button(
+            UnifiedActionButton(
+                label = stringResource(R.string.home_add_token_action),
+                icon = Icons.Rounded.Add,
+                style = UnifiedButtonStyle.PRIMARY,
+                testTag = "home_add_token_button",
                 onClick = onAddToken,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("home_add_token_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.home_add_token_action))
-            }
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

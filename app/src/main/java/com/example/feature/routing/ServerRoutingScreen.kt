@@ -202,6 +202,7 @@ fun ServerRoutingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .padding(horizontal = 20.dp),
             contentPadding = PaddingValues(top = 6.dp, bottom = 56.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -346,8 +347,8 @@ fun ServerRoutingScreen(
                             Text(
                                 text = tr(
                                     isRu,
-                                    "• Введите корневой домен (например, google.com, openai.com, discord.com) - подтянутся все поддомены и связанные сервисы.\n• Введите конкретный поддомен (например, gemini.google.com) - правило затронет ТОЛЬКО его и его дочерние ветки, без соседних сервисов.\n• Добавьте исключения (например, drive.google.com), чтобы вернуть отдельный сервис на основной сервер или перенаправить его отдельным правилом на третий сервер.\n• Выбирайте установленные приложения, чтобы принудительно вести их через нужный сервер.",
-                                    "• Enter a root domain (e.g. google.com, openai.com, discord.com) to cover all subdomains and related services.\n• Enter a specific subdomain (e.g. gemini.google.com) to match ONLY that branch without touching sibling services.\n• Add exclusions (e.g. drive.google.com) to send specific services back to the main server, or create a dedicated rule for a third server.\n• Pin any installed Android app to a dedicated server.",
+                                    "• Введите корневой домен (например, google.com, github.com, discord.com) — подтянутся все поддомены и связанные сервисы.\n• Введите конкретный поддомен (например, mail.google.com) — правило затронет ТОЛЬКО его и его дочерние ветки, без соседних сервисов.\n• Добавьте исключения (например, drive.google.com), чтобы вернуть отдельный сервис на основной сервер или перенаправить его отдельным правилом на третий сервер.\n• Выбирайте установленные приложения, чтобы принудительно вести их через нужный сервер.",
+                                    "• Enter a root domain (e.g. google.com, github.com, discord.com) to cover all subdomains and related services.\n• Enter a specific subdomain (e.g. mail.google.com) to match ONLY that branch without touching sibling services.\n• Add exclusions (e.g. drive.google.com) to send specific services back to the main server, or create a dedicated rule for a third server.\n• Pin any installed Android app to a dedicated server.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -513,7 +514,7 @@ fun ServerRoutingScreen(
                                 onValueChange = { testerDomainInput = it },
                                 singleLine = true,
                                 label = { Text(tr(isRu, "Домен для проверки", "Domain to test")) },
-                                placeholder = { Text("gemini.google.com / drive.google.com / chatgpt.com") },
+                                placeholder = { Text("mail.google.com / drive.google.com / github.com") },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Rounded.Public, contentDescription = null)
                                 },
@@ -1115,7 +1116,7 @@ private fun ServerRoutingRuleEditorDialog(
                         onValueChange = { ruleName = it },
                         singleLine = true,
                         label = { Text(tr(isRu, "Название правила (необязательно)", "Rule name (optional)")) },
-                        placeholder = { Text(tr(isRu, "Например: AI / Сервисы / Игры", "e.g. AI / Media / Gaming")) },
+                        placeholder = { Text(tr(isRu, "Например: Работа / Медиа / Игры", "e.g. Work / Media / Gaming")) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("rule_editor_name_input"),
@@ -1141,8 +1142,8 @@ private fun ServerRoutingRuleEditorDialog(
                                 Text(
                                     text = tr(
                                         isRu,
-                                        "Для корневых доменов (google.com, openai.com, discord.com и др.) автоматически подхватит связанные домены. Для поддомена (gemini.google.com) - строго только его ветку.",
-                                        "For root domains (google.com, openai.com, discord.com, etc.) includes sibling & CDN domains. Specific subdomains (gemini.google.com) always stay strictly scoped.",
+                                        "Для корневых доменов (google.com, github.com, discord.com и др.) автоматически подхватит связанные домены. Для поддомена (mail.google.com) — строго только его ветку.",
+                                        "For root domains (google.com, github.com, discord.com, etc.) includes sibling & CDN domains. Specific subdomains (mail.google.com) always stay strictly scoped.",
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1169,7 +1170,7 @@ private fun ServerRoutingRuleEditorDialog(
                                 singleLine = true,
                                 isError = domainBlockError != null,
                                 label = { Text(tr(isRu, "Домен или поддомен", "Domain or subdomain")) },
-                                placeholder = { Text("google.com / gemini.google.com / openai.com") },
+                                placeholder = { Text("google.com / mail.google.com / github.com") },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("rule_editor_domain_input"),
@@ -1663,7 +1664,8 @@ private fun ServerRoutingRuleEditorDialog(
                                 ),
                             )
                         },
-                        enabled = selectedServerId >= ServerRoutingRule.TARGET_MAIN_SERVER && (
+                        enabled = selectedServerId >= ServerRoutingRule.TARGET_MAIN_SERVER &&
+                            (customDnsMode == RuleCustomDnsMode.INHERIT || hasValidCustomDns) && (
                             domains.isNotEmpty() ||
                                 DomainEcosystemRegistry.normalizeDomain(domainInput) != null ||
                                 selectedApps.isNotEmpty()

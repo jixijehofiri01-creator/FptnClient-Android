@@ -3,8 +3,12 @@ package com.example.feature.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateRectAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -404,6 +408,7 @@ fun InteractiveSectionCoachOverlay(
         val edgeInsetPx = with(density) { 8.dp.toPx() }
         val minVisibleSizePx = with(density) { 28.dp.toPx() }
 
+        val spotlightMinTopPx = statusBarTopPx + with(density) { 4.dp.toPx() }
         val rawAnchorWindowRect = if (isRouteSettling) null else anchorRegistry?.get(step.anchorId)
 
         // Frame the full live widget cleanly inside the safe viewport without mid-slide drift
@@ -412,15 +417,18 @@ fun InteractiveSectionCoachOverlay(
             overlayOriginInWindow,
             screenW,
             screenH,
-            headerBottomPx,
+            spotlightMinTopPx,
             safeBottomPx,
+            step.anchorY,
+            step.spotlightHeightFraction,
+            isRouteSettling,
         ) {
-            rawAnchorWindowRect?.let { winRect ->
+            val measured = rawAnchorWindowRect?.let { winRect ->
                 val local = winRect.translate(-overlayOriginInWindow.x, -overlayOriginInWindow.y)
                 val visLeft = (local.left - padPx).coerceIn(edgeInsetPx, screenW - edgeInsetPx)
                 val visRight = (local.right + padPx).coerceIn(edgeInsetPx, screenW - edgeInsetPx)
-                val visTop = (local.top - padPx).coerceIn(headerBottomPx, safeBottomPx)
-                val visBottom = (local.bottom + padPx).coerceIn(headerBottomPx, safeBottomPx)
+                val visTop = (local.top - padPx).coerceIn(spotlightMinTopPx, safeBottomPx)
+                val visBottom = (local.bottom + padPx).coerceIn(spotlightMinTopPx, safeBottomPx)
                 val visW = visRight - visLeft
                 val visH = visBottom - visTop
                 if (visW >= minVisibleSizePx && visH >= minVisibleSizePx) {
@@ -428,6 +436,24 @@ fun InteractiveSectionCoachOverlay(
                 } else {
                     null
                 }
+            }
+            if (measured != null) {
+                measured
+            } else if (!isRouteSettling) {
+                // Guarantee a balanced luminous spotlight even if an anchor hasn't finished measuring
+                val usableH = (safeBottomPx - headerBottomPx).coerceAtLeast(160f)
+                val boxH = (usableH * step.spotlightHeightFraction.coerceIn(0.14f, 0.34f)).coerceAtLeast(88f)
+                val centerY = (headerBottomPx + usableH * step.anchorY.coerceIn(0.16f, 0.80f))
+                    .coerceIn(headerBottomPx + boxH * 0.5f, safeBottomPx - boxH * 0.5f)
+                val sideMargin = with(density) { 16.dp.toPx() }
+                Rect(
+                    left = sideMargin,
+                    top = (centerY - boxH * 0.5f).coerceAtLeast(spotlightMinTopPx),
+                    right = (screenW - sideMargin).coerceAtLeast(sideMargin + 80f),
+                    bottom = (centerY + boxH * 0.5f).coerceAtMost(safeBottomPx),
+                )
+            } else {
+                null
             }
         }
 
@@ -449,6 +475,22 @@ fun InteractiveSectionCoachOverlay(
         }
 
         val hasRealSpotlight = exactLocalSpotlight != null
+        val reducedMotion = com.example.core.ui.theme.LocalReducedMotion.current
+        val glowPulse = if (reducedMotion) {
+            0.92f
+        } else {
+            val glowTransition = rememberInfiniteTransition(label = "coach_spotlight_glow")
+            val animatedGlow by glowTransition.animateFloat(
+                initialValue = 0.78f,
+                targetValue = 1.0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "coach_glow_pulse",
+            )
+            animatedGlow
+        }
         val fallbackAnimRect = remember(screenW, screenH) {
             Rect(screenW * 0.5f, screenH * 0.42f, screenW * 0.5f, screenH * 0.42f)
         }
@@ -506,35 +548,46 @@ fun InteractiveSectionCoachOverlay(
                 val rectH = r.height.coerceAtLeast(24f)
                 val topLeft = Offset(r.left, r.top)
                 val rectSize = Size(rectW, rectH)
-                val adaptiveCornerPx = when {
-                    rectH <= 56.dp.toPx() -> (rectH * 0.48f).coerceAtMost(24.dp.toPx())
-                    rectH <= 92.dp.toPx() -> 22.dp.toPx()
-                    else -> 26.dp.toPx()
-                }.coerceAtMost(minOf(rectW, rectH) * 0.5f)
+                // Concentric outer corner radius matching inner card/pill curvature + padPx
+                val innerCornerPx = when {
+                    rectH <= 64.dp.toPx() -> rectH * 0.48f
+                    rectH <= 104.dp.toPx() -> 20.dp.toPx()
+                    else -> 24.dp.toPx()
+                }
+                val adaptiveCornerPx = (innerCornerPx + padPx)
+                    .coerceAtMost(minOf(rectW, rectH) * 0.5f)
+                val corner = CornerRadius(adaptiveCornerPx, adaptiveCornerPx)
 
                 // Exact cutout exposing the live control
                 drawRoundRect(
                     color = Color.Transparent,
                     topLeft = topLeft,
                     size = rectSize,
-                    cornerRadius = CornerRadius(adaptiveCornerPx, adaptiveCornerPx),
+                    cornerRadius = corner,
                     blendMode = BlendMode.Clear,
                 )
 
-                // Soft single outer halo + crisp uniform M3 highlight frame
-                val haloStroke = 6.dp.toPx()
+                // Multi-ring luminous outer halo + crisp inner accent rim
+                val outerExpand = 4.dp.toPx()
                 drawRoundRect(
-                    color = cs.primary.copy(alpha = if (isDark) 0.24f else 0.28f),
-                    topLeft = topLeft,
-                    size = rectSize,
-                    cornerRadius = CornerRadius(adaptiveCornerPx, adaptiveCornerPx),
-                    style = Stroke(width = haloStroke),
+                    color = cs.primary.copy(alpha = (if (isDark) 0.10f else 0.14f) * glowPulse),
+                    topLeft = Offset(r.left - outerExpand, r.top - outerExpand),
+                    size = Size(rectW + outerExpand * 2f, rectH + outerExpand * 2f),
+                    cornerRadius = CornerRadius(adaptiveCornerPx + outerExpand, adaptiveCornerPx + outerExpand),
+                    style = Stroke(width = 12.dp.toPx()),
                 )
                 drawRoundRect(
-                    color = cs.primary.copy(alpha = 0.88f),
+                    color = cs.primary.copy(alpha = (if (isDark) 0.22f else 0.26f) * glowPulse),
+                    topLeft = Offset(r.left - 1.5.dp.toPx(), r.top - 1.5.dp.toPx()),
+                    size = Size(rectW + 3.dp.toPx(), rectH + 3.dp.toPx()),
+                    cornerRadius = CornerRadius(adaptiveCornerPx + 1.5.dp.toPx(), adaptiveCornerPx + 1.5.dp.toPx()),
+                    style = Stroke(width = 6.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = cs.primary.copy(alpha = 0.92f * glowPulse),
                     topLeft = topLeft,
                     size = rectSize,
-                    cornerRadius = CornerRadius(adaptiveCornerPx, adaptiveCornerPx),
+                    cornerRadius = corner,
                     style = Stroke(width = 2.dp.toPx()),
                 )
             }
@@ -652,9 +705,9 @@ fun InteractiveSectionCoachOverlay(
                         },
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(26.dp),
+                        shape = RoundedCornerShape(24.dp),
                         color = cs.surfaceContainerHigh.copy(alpha = 0.98f),
-                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.38f)),
+                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.40f)),
                         shadowElevation = 10.dp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -670,8 +723,8 @@ fun InteractiveSectionCoachOverlay(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             // Smooth M3 progress bar (strictly clamped 0f..1f)
                             Box(
@@ -802,14 +855,14 @@ fun InteractiveSectionCoachOverlay(
                             }
 
                             AnimatedContent(
-                                targetState = Pair(topic.id, safeStepIndex),
+                                targetState = Triple(topic.id, safeStepIndex, step),
                                 transitionSpec = {
                                     fadeIn(tween(130)) togetherWith fadeOut(tween(90))
                                 },
                                 label = "coachStepText",
-                            ) {
+                            ) { (_, _, animatedStep) ->
                                 Text(
-                                    text = tr(step.textRu, step.textEn),
+                                    text = tr(animatedStep.textRu, animatedStep.textEn),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = cs.onSurface,
                                 )

@@ -896,8 +896,9 @@ fun InteractiveExpressiveShape(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val reducedMotion = com.example.core.ui.theme.LocalReducedMotion.current
     val pausedSpin = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val spinState: androidx.compose.runtime.State<Float> = if (isResumed) {
+    val spinState: androidx.compose.runtime.State<Float> = if (isResumed && !reducedMotion) {
         val transition = rememberInfiniteTransition(label = "expressiveShapeSpin_$petals")
         transition.animateFloat(
             initialValue = if (reverseDirection) 360f else 0f,
@@ -1286,7 +1287,8 @@ private fun ContributorAvatarChip(
     LaunchedEffect(contributor.avatarUrl) {
         val url = contributor.avatarUrl
         if (!url.isNullOrBlank()) {
-            avatar = SponsorsFetcher.loadGithubImage("$url&s=64")
+            val sizedUrl = if (url.contains('?')) "$url&s=64" else "$url?s=64"
+            avatar = SponsorsFetcher.loadGithubImage(sizedUrl)
         }
     }
 

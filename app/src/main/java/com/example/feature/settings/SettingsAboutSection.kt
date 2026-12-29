@@ -485,38 +485,13 @@ private fun AboutLinkPill(
     testTag: String,
     onClick: () -> Unit,
 ) {
-    val interaction = rememberExpressiveInteractionSource()
-    FilledTonalButton(
+    com.example.core.ui.components.UnifiedActionButton(
+        label = label,
+        icon = icon,
+        style = com.example.core.ui.components.UnifiedButtonStyle.TONAL,
+        testTag = testTag,
         onClick = onClick,
-        interactionSource = interaction,
-        shape = RoundedCornerShape(999.dp),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .expressiveBounce(interaction, pressedScale = 0.92f)
-            .testTag(testTag),
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            )
-        }
-    }
+    )
 }
 
 @Composable

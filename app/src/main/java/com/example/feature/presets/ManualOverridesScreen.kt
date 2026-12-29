@@ -69,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.core.ui.components.SafeCenteredModalDialog
 import com.example.core.ui.components.SmoothSettingsSlider
+import com.example.core.ui.components.standardCardBorder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -146,6 +147,16 @@ fun ManualOverridesScreen(
         ManualOverrideKey.entries.filter { it !in settings.manualOverrides }
     }
     var editingKey by remember { mutableStateOf<ManualOverrideKey?>(null) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val anchorRegistry = com.example.feature.onboarding.LocalTourAnchorRegistry.current
+    val activeTourAnchor = anchorRegistry?.activeAnchorId
+
+    LaunchedEffect(activeTourAnchor) {
+        when (activeTourAnchor) {
+            "overrides_summary_card" -> listState.animateScrollToItem(0)
+            "overrides_items_section" -> listState.animateScrollToItem(2)
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -170,6 +181,7 @@ fun ManualOverridesScreen(
         },
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -188,6 +200,7 @@ fun ManualOverridesScreen(
                         .widthIn(max = 600.dp)
                         .tourAnchor("overrides_summary_card"),
                     shape = MaterialTheme.shapes.large,
+                    border = standardCardBorder(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.62f),
                     ),
@@ -258,6 +271,7 @@ fun ManualOverridesScreen(
                             .tourAnchor("overrides_items_section")
                             .testTag("overrides_empty_card"),
                         shape = MaterialTheme.shapes.large,
+                        border = standardCardBorder(),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         ),
@@ -1068,7 +1082,7 @@ private fun OverrideQuickEditorDialog(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    BypassRegion.selectableEntries.forEach { region ->
+                                    BypassRegion.selectableEntriesFor(uiState.isRootAvailable).forEach { region ->
                                         FilterChip(
                                             selected = BypassRegion.sanitize(settings.bypassRegion) == region,
                                             onClick = {

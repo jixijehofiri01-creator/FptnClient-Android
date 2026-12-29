@@ -10,14 +10,11 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.automirrored.rounded.ExitToApp
@@ -38,21 +35,20 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.ForkRight
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SmartToy
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VpnKey
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -68,25 +64,32 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
+import com.example.R
 import com.example.core.config.FptnConstants
 import com.example.core.haptics.HapticEngine
 import com.example.core.ui.components.SettingsCardGroup
 import com.example.core.ui.components.SettingsDivider
 import com.example.core.ui.components.SettingsSectionHeader
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedBannerTone
+import com.example.core.ui.components.UnifiedButtonStyle
+import com.example.core.ui.components.UnifiedInfoBanner
+import com.example.core.ui.components.UnifiedPopupDialog
+import com.example.core.ui.components.UnifiedStatusPill
 import com.example.core.ui.localization.tr
+import com.example.data.remote.AppUpdateStatus
 import com.example.data.repository.FptnProjectMeta
 
 /**
- * Exact original FPTN client settings block (matching `FptnClient-Android` `SettingsScreen.kt`
- * structure, labels, descriptions, and ordering), wired to this client's real screens and actions.
+ * Classic original FPTN client settings block (matching `FptnClient-Android` structure and
+ * ordering) with unified Material 3 primitives, active-VPN locking, and GitHub release updates.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,6 +111,9 @@ internal fun OriginalFptnSettingsSection(
     onOpenFptnTribute: () -> Unit,
     onRefreshProjectMeta: () -> Unit,
     onRequestExitDialog: () -> Unit,
+    appUpdateStatus: AppUpdateStatus = AppUpdateStatus.Idle,
+    onCheckForUpdates: () -> Unit = {},
+    onShowUpdateDialog: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -168,6 +174,19 @@ internal fun OriginalFptnSettingsSection(
             .testTag("original_fptn_settings_block"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (isVpnActive) {
+            UnifiedInfoBanner(
+                icon = Icons.Rounded.Sync,
+                title = tr("VPN сейчас подключён", "VPN is currently active"),
+                subtitle = tr(
+                    "Отключите VPN на главном экране, чтобы изменить методы обхода, туннелирование и сетевые параметры.",
+                    "Disconnect VPN on the Home screen to change bypass, split-tunneling, and transport settings.",
+                ),
+                tone = UnifiedBannerTone.WARNING,
+                modifier = Modifier.testTag("orig_fptn_vpn_locked_banner"),
+            )
+        }
+
         // 1. Original FPTN About & Version header card
         SettingsCardGroup {
             Column(
@@ -185,23 +204,16 @@ internal fun OriginalFptnSettingsSection(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                    ) {
-                        Text(
-                            text = tr("Версия ${BuildConfig.VERSION_NAME}", "Version ${BuildConfig.VERSION_NAME}"),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
+                    UnifiedStatusPill(
+                        label = tr("Версия ${BuildConfig.VERSION_NAME}", "Version ${BuildConfig.VERSION_NAME}"),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                 }
                 Text(
                     text = tr(
-                        "FPTN — это полностью разработанная с нуля технология VPN, не использующая сторонние решения. Это некоммерческий open-source проект, в основе которого лежат передовые криптографические протоколы.",
-                        "FPTN is a VPN technology developed entirely from scratch without third-party solutions. It is a non-commercial open-source project built on modern cryptographic protocols.",
+                        "FPTN — некоммерческий open-source VPN-проект. Это фанатский форк Android-клиента с полной совместимостью с серверами и токенами FPTN.",
+                        "FPTN is a non-commercial open-source VPN project. This is a community fork of the Android client fully compatible with official FPTN servers and tokens.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -210,19 +222,21 @@ internal fun OriginalFptnSettingsSection(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OriginalFptnLinkButton(
-                        icon = Icons.Rounded.Language,
-                        label = tr("Сайт", "Website"),
-                        testTag = "orig_fptn_site_link",
+                    UnifiedActionButton(
+                        icon = Icons.Rounded.ForkRight,
+                        label = tr("Форк GitHub", "Fork GitHub"),
+                        style = UnifiedButtonStyle.TONAL,
+                        testTag = "orig_fptn_fork_github_link",
                         onClick = {
                             hapticEngine.performNavigationClick(view)
-                            openUrl(FptnConstants.OFFICIAL_SITE_URL)
+                            openUrl(FptnConstants.FORK_GITHUB_URL)
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    OriginalFptnLinkButton(
+                    UnifiedActionButton(
                         icon = Icons.Rounded.SmartToy,
-                        label = tr("Бот", "Bot"),
+                        label = tr("Бот @fptn_bot", "Bot @fptn_bot"),
+                        style = UnifiedButtonStyle.TONAL,
                         testTag = "orig_fptn_bot_link",
                         onClick = {
                             hapticEngine.performNavigationClick(view)
@@ -230,9 +244,26 @@ internal fun OriginalFptnSettingsSection(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    OriginalFptnLinkButton(
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    UnifiedActionButton(
+                        icon = Icons.Rounded.Language,
+                        label = tr("Сайт fptn.org", "fptn.org"),
+                        style = UnifiedButtonStyle.OUTLINED,
+                        testTag = "orig_fptn_site_link",
+                        onClick = {
+                            hapticEngine.performNavigationClick(view)
+                            openUrl(FptnConstants.OFFICIAL_SITE_URL)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    UnifiedActionButton(
                         icon = Icons.Rounded.Code,
-                        label = "GitHub",
+                        label = tr("Оригинал", "Upstream"),
+                        style = UnifiedButtonStyle.OUTLINED,
                         testTag = "orig_fptn_github_link",
                         onClick = {
                             hapticEngine.performNavigationClick(view)
@@ -244,7 +275,7 @@ internal fun OriginalFptnSettingsSection(
             }
         }
 
-        // 2. Core Original FPTN Settings Items (exact order & official RU/EN copy)
+        // 2. Core Original FPTN Settings Items
         SettingsSectionHeader(tr("Основные настройки FPTN", "Core FPTN settings"))
         SettingsCardGroup {
             OriginalFptnRow(
@@ -263,8 +294,8 @@ internal fun OriginalFptnSettingsSection(
                 icon = Icons.Rounded.Security,
                 title = tr("Методы обхода блокировок", "Bypass blocking methods"),
                 subtitle = tr(
-                    "Настройка методов обхода блокировок",
-                    "Configure blocking bypass methods",
+                    "Настройка методов обхода блокировок и SNI",
+                    "Configure blocking bypass methods and SNI",
                 ),
                 isLocked = isVpnActive,
                 testTag = "orig_fptn_bypass_row",
@@ -275,8 +306,8 @@ internal fun OriginalFptnSettingsSection(
                 icon = Icons.AutoMirrored.Rounded.AltRoute,
                 title = tr("Настройки туннелирования", "Tunneling settings"),
                 subtitle = tr(
-                    "Здесь вы можете настроить выборочный VPN: использовать VPN для всех приложений (по умолчанию) или разрешить/запретить доступ для конкретных программ.",
-                    "Configure split tunneling: use VPN for all apps (default) or allow/exclude specific apps.",
+                    "Выборочный VPN для приложений и доменов",
+                    "Configure split tunneling for apps and domains",
                 ),
                 isLocked = isVpnActive,
                 testTag = "orig_fptn_tunneling_row",
@@ -287,20 +318,21 @@ internal fun OriginalFptnSettingsSection(
                 icon = Icons.Rounded.Tune,
                 title = tr("Экспериментальные настройки", "Experimental settings"),
                 subtitle = tr(
-                    "Дополнительные функции и параметры подключения FPTN",
-                    "Additional features and connection options of FPTN",
+                    "DNS, блокировка рекламы, переподключение и Kill Switch",
+                    "DNS, ad blocking, reconnect policy, and Kill Switch",
                 ),
+                isLocked = isVpnActive,
                 testTag = "orig_fptn_additional_row",
-                onClick = { openAction(false, onOpenAdditional) },
+                onClick = { openAction(isVpnActive, onOpenAdditional) },
             )
         }
 
-        // 3. Required Permissions (exact original FPTN section with live switches)
-        SettingsSectionHeader(tr("Необходимые разрешения:", "Required permissions:"))
+        // 3. Required Permissions
+        SettingsSectionHeader(tr("Необходимые разрешения", "Required permissions"))
         SettingsCardGroup {
             OriginalFptnPermissionRow(
                 icon = Icons.Rounded.BatteryChargingFull,
-                title = tr("Откл оптимизацию батареи", "Disable battery optimization"),
+                title = tr("Отключить оптимизацию батареи", "Disable battery optimization"),
                 granted = batteryIgnored,
                 testTag = "orig_fptn_battery_perm_row",
                 onRequest = {
@@ -321,9 +353,43 @@ internal fun OriginalFptnSettingsSection(
             )
         }
 
-        // 4. Logs, Backups, Sponsors & Logout (exact original FPTN order)
+        // 4. Updates, Logs, Backups, Sponsors & Logout
         SettingsSectionHeader(tr("Система и данные", "System & data"))
         SettingsCardGroup {
+            val updateSubtitle = when (appUpdateStatus) {
+                is AppUpdateStatus.Checking -> stringResource(R.string.settings_updates_checking_subtitle)
+                is AppUpdateStatus.UpToDate -> stringResource(R.string.settings_updates_up_to_date_subtitle)
+                is AppUpdateStatus.UpdateAvailable -> stringResource(
+                    R.string.settings_updates_available_subtitle,
+                    appUpdateStatus.info.latestVersion,
+                )
+                is AppUpdateStatus.NoReleasesYet -> stringResource(R.string.settings_updates_no_releases_subtitle)
+                is AppUpdateStatus.Error -> stringResource(R.string.settings_updates_error_subtitle)
+                is AppUpdateStatus.Idle -> stringResource(R.string.settings_updates_idle_subtitle)
+            }
+            val updateBadge = when (appUpdateStatus) {
+                is AppUpdateStatus.Checking -> tr("Проверка…", "Checking…")
+                is AppUpdateStatus.UpdateAvailable -> "v${appUpdateStatus.info.latestVersion}"
+                is AppUpdateStatus.UpToDate -> tr("Актуальна", "Latest")
+                else -> tr("Проверить", "Check")
+            }
+            OriginalFptnRow(
+                icon = Icons.Rounded.SystemUpdate,
+                title = stringResource(R.string.settings_updates_title, BuildConfig.VERSION_NAME),
+                subtitle = updateSubtitle,
+                badgeText = updateBadge,
+                badgeHighlighted = appUpdateStatus is AppUpdateStatus.UpdateAvailable,
+                testTag = "orig_fptn_updates_row",
+                onClick = {
+                    hapticEngine.performNavigationClick(view)
+                    if (appUpdateStatus is AppUpdateStatus.UpdateAvailable) {
+                        onShowUpdateDialog()
+                    } else {
+                        onCheckForUpdates()
+                    }
+                },
+            )
+            SettingsDivider()
             OriginalFptnRow(
                 icon = Icons.Rounded.BugReport,
                 title = tr("Логи", "Logs"),
@@ -337,23 +403,18 @@ internal fun OriginalFptnSettingsSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 68.dp, end = 16.dp, bottom = 10.dp),
+                    .padding(start = 68.dp, end = 16.dp, bottom = 12.dp),
             ) {
-                OutlinedButton(
+                UnifiedActionButton(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = tr("Очистить логи", "Clear logs"),
+                    style = UnifiedButtonStyle.OUTLINED,
+                    testTag = "orig_fptn_clear_logs_button",
                     onClick = {
                         hapticEngine.performDestructiveAction(view)
                         showClearLogsDialog = true
                     },
-                    modifier = Modifier.testTag("orig_fptn_clear_logs_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(tr("Очистить логи", "Clear logs"))
-                }
+                )
             }
             SettingsDivider()
             OriginalFptnRow(
@@ -368,7 +429,8 @@ internal fun OriginalFptnSettingsSection(
             )
             SettingsDivider()
 
-            // Expandable "Thanks to our sponsors ❤️"
+            val cs = MaterialTheme.colorScheme
+            val isDark = cs.surface.luminance() < 0.45f
             val expandArrowRotation by animateFloatAsState(
                 targetValue = if (sponsorsExpanded) 180f else 0f,
                 label = "orig_sponsors_expand",
@@ -380,28 +442,39 @@ internal fun OriginalFptnSettingsSection(
                     .clickable {
                         hapticEngine.performSegmentTick(view)
                         sponsorsExpanded = !sponsorsExpanded
+                        if (sponsorsExpanded && !projectMeta.isLiveLoaded) {
+                            onRefreshProjectMeta()
+                        }
                     }
                     .padding(horizontal = 16.dp, vertical = 13.dp)
                     .testTag("orig_fptn_sponsors_row"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Favorite,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = cs.primaryContainer.copy(alpha = if (isDark) 0.32f else 0.48f),
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.width(14.dp))
                 Text(
                     text = tr("Спасибо нашим спонсорам ❤️", "Thanks to our sponsors ❤️"),
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = cs.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
                     imageVector = Icons.Rounded.ExpandMore,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = cs.onSurfaceVariant,
                     modifier = Modifier
                         .size(22.dp)
                         .graphicsLayer { rotationZ = expandArrowRotation },
@@ -435,108 +508,84 @@ internal fun OriginalFptnSettingsSection(
     }
 
     if (showClearLogsDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearLogsDialog = false },
-            title = { Text(tr("Очистить логи?", "Clear logs?")) },
-            text = {
-                Text(
-                    tr(
-                        "Все сохранённые диагностические записи журнала будут удалены.",
-                        "All saved diagnostic log entries will be deleted.",
-                    ),
-                )
+        UnifiedPopupDialog(
+            title = tr("Очистить логи?", "Clear logs?"),
+            icon = Icons.Rounded.DeleteOutline,
+            destructive = true,
+            confirmLabel = tr("Очистить", "Clear"),
+            dismissLabel = tr("Отмена", "Cancel"),
+            onDismiss = { showClearLogsDialog = false },
+            onConfirm = {
+                showClearLogsDialog = false
+                onClearLogs()
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showClearLogsDialog = false
-                        onClearLogs()
-                    },
-                ) {
-                    Text(
-                        text = tr("Очистить", "Clear"),
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearLogsDialog = false }) {
-                    Text(tr("Отмена", "Cancel"))
-                }
-            },
-        )
+        ) {
+            Text(
+                tr(
+                    "Все сохранённые диагностические записи журнала будут удалены.",
+                    "All saved diagnostic log entries will be deleted.",
+                ),
+            )
+        }
     }
 
     if (showBatteryDialog) {
-        AlertDialog(
-            onDismissRequest = { showBatteryDialog = false },
-            title = { Text(tr("Откл оптимизацию батареи", "Disable battery optimization")) },
-            text = {
-                Text(
-                    tr(
-                        "Отключите оптимизацию батареи для FPTN, чтобы система не останавливала VPN в фоне.",
-                        "Disable battery optimization for FPTN so Android does not stop the VPN in the background.",
-                    ),
-                )
+        UnifiedPopupDialog(
+            title = tr("Отключить оптимизацию батареи", "Disable battery optimization"),
+            icon = Icons.Rounded.BatteryChargingFull,
+            confirmLabel = tr("Разрешить", "Grant"),
+            dismissLabel = tr("Отмена", "Deny"),
+            onDismiss = { showBatteryDialog = false },
+            onConfirm = {
+                showBatteryDialog = false
+                requestOriginalBatteryExemption(context, fallback = onOpenPermissions)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showBatteryDialog = false
-                        requestOriginalBatteryExemption(context, fallback = onOpenPermissions)
-                    },
-                ) {
-                    Text(tr("Разрешить", "Grant"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBatteryDialog = false }) {
-                    Text(tr("Отмена", "Deny"))
-                }
-            },
-        )
+        ) {
+            Text(
+                tr(
+                    "Отключите оптимизацию батареи для FPTN, чтобы система не останавливала VPN в фоне.",
+                    "Disable battery optimization for FPTN so Android does not stop the VPN in the background.",
+                ),
+            )
+        }
     }
 
     if (showBgDataDialog) {
-        AlertDialog(
-            onDismissRequest = { showBgDataDialog = false },
-            title = { Text(tr("Передача данных в фоне", "Background data transfer")) },
-            text = {
-                Text(
-                    tr(
-                        "Разрешите неограниченную передачу данных в фоне для стабильной работы VPN при экономии трафика.",
-                        "Allow unrestricted background data for stable VPN operation when Data Saver is enabled.",
-                    ),
-                )
+        UnifiedPopupDialog(
+            title = tr("Передача данных в фоне", "Background data transfer"),
+            icon = Icons.Rounded.CloudSync,
+            confirmLabel = tr("Разрешить", "Grant"),
+            dismissLabel = tr("Отмена", "Deny"),
+            onDismiss = { showBgDataDialog = false },
+            onConfirm = {
+                showBgDataDialog = false
+                requestOriginalBackgroundData(context, fallback = onOpenPermissions)
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showBgDataDialog = false
-                        requestOriginalBackgroundData(context, fallback = onOpenPermissions)
-                    },
-                ) {
-                    Text(tr("Разрешить", "Grant"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBgDataDialog = false }) {
-                    Text(tr("Отмена", "Deny"))
-                }
-            },
-        )
+        ) {
+            Text(
+                tr(
+                    "Разрешите неограниченную передачу данных в фоне для стабильной работы VPN при экономии трафика.",
+                    "Allow unrestricted background data for stable VPN operation when Data Saver is enabled.",
+                ),
+            )
+        }
     }
 }
 
-@SuppressLint("BatteryLife")
 private fun requestOriginalBatteryExemption(context: Context, fallback: () -> Unit) {
     val opened = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         runCatching {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:${context.packageName}")
+            val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", context.packageName, null)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            context.startActivity(appDetails)
+            true
+        }.recoverCatching {
+            val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(listIntent)
             true
         }.getOrDefault(false)
     } else {
@@ -562,52 +611,13 @@ private fun requestOriginalBackgroundData(context: Context, fallback: () -> Unit
 }
 
 @Composable
-private fun OriginalFptnLinkButton(
-    icon: ImageVector,
-    label: String,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    FilledTonalButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .testTag(testTag),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
 private fun OriginalFptnRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
     testTag: String,
     badgeText: String? = null,
+    badgeHighlighted: Boolean = true,
     isLocked: Boolean = false,
     isDestructive: Boolean = false,
     onClick: () -> Unit,
@@ -620,15 +630,9 @@ private fun OriginalFptnRow(
         else -> cs.primary
     }
     val iconPlateBg = when {
-        isDestructive && isDark -> cs.errorContainer.copy(alpha = 0.26f)
-        isDestructive -> cs.errorContainer.copy(alpha = 0.55f)
-        isDark -> cs.surfaceContainerLowest
-        else -> cs.primaryContainer.copy(alpha = 0.42f)
-    }
-    val iconPlateBorder = when {
-        isDestructive -> cs.error.copy(alpha = if (isDark) 0.34f else 0.22f)
-        isDark -> cs.outlineVariant.copy(alpha = 0.36f)
-        else -> cs.primary.copy(alpha = 0.14f)
+        isLocked -> cs.surfaceContainerHigh.copy(alpha = if (isDark) 0.55f else 0.72f)
+        isDestructive -> cs.errorContainer.copy(alpha = if (isDark) 0.34f else 0.55f)
+        else -> cs.primaryContainer.copy(alpha = if (isDark) 0.32f else 0.46f)
     }
     Row(
         modifier = Modifier
@@ -641,9 +645,8 @@ private fun OriginalFptnRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = CircleShape,
             color = iconPlateBg,
-            border = BorderStroke(1.dp, iconPlateBorder),
             modifier = Modifier.size(38.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -660,7 +663,7 @@ private fun OriginalFptnRow(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                color = if (isDestructive) cs.error else cs.onSurface,
+                color = if (isDestructive && !isLocked) cs.error else cs.onSurface,
             )
             Text(
                 text = subtitle,
@@ -670,25 +673,22 @@ private fun OriginalFptnRow(
         }
         if (badgeText != null) {
             Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = cs.primaryContainer.copy(alpha = 0.72f),
-            ) {
-                Text(
-                    text = badgeText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                )
-            }
+            UnifiedStatusPill(
+                label = badgeText,
+                containerColor = if (badgeHighlighted) {
+                    cs.primaryContainer.copy(alpha = 0.78f)
+                } else {
+                    cs.surfaceContainerHigh
+                },
+                contentColor = if (badgeHighlighted) cs.onPrimaryContainer else cs.onSurfaceVariant,
+            )
         }
         Spacer(modifier = Modifier.width(6.dp))
         Icon(
             imageVector = if (isLocked) Icons.Rounded.Lock else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = cs.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+            tint = if (isLocked) cs.tertiary else cs.onSurfaceVariant,
+            modifier = Modifier.size(if (isLocked) 18.dp else 22.dp),
         )
     }
 }
@@ -702,21 +702,35 @@ private fun OriginalFptnPermissionRow(
     onRequest: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val isDark = cs.surface.luminance() < 0.45f
+    val iconPlateBg = if (granted) {
+        cs.primaryContainer.copy(alpha = if (isDark) 0.34f else 0.48f)
+    } else {
+        cs.surfaceContainerHigh.copy(alpha = if (isDark) 0.65f else 0.85f)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 58.dp)
             .testTag(testTag)
             .clickable(enabled = !granted) { onRequest() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (granted) cs.primary else cs.onSurfaceVariant,
-            modifier = Modifier.size(22.dp),
-        )
+        Surface(
+            shape = CircleShape,
+            color = iconPlateBg,
+            modifier = Modifier.size(38.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (granted) cs.primary else cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(

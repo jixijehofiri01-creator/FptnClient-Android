@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -113,6 +114,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.clipboard.ClipboardHelper
 import com.example.core.haptics.HapticEngine
+import com.example.core.ui.components.OpenSourceCreditCard
 import com.example.core.ui.components.SettingsCardGroup
 import com.example.core.ui.components.SettingsDivider
 import com.example.core.ui.localization.tr
@@ -173,10 +175,10 @@ fun VpnHotspotScreen(
     val anchorRegistry = com.example.feature.onboarding.LocalTourAnchorRegistry.current
     val activeTourAnchor = anchorRegistry?.activeAnchorId
 
-    LaunchedEffect(activeTourAnchor) {
+    LaunchedEffect(activeTourAnchor, isRootAvailable) {
         when (activeTourAnchor) {
             "hotspot_main_card" -> listState.animateScrollToItem(0)
-            "hotspot_ttl_card" -> listState.animateScrollToItem(2)
+            "hotspot_ttl_card" -> listState.animateScrollToItem(if (isRootAvailable) 3 else 2)
         }
     }
 
@@ -295,7 +297,8 @@ fun VpnHotspotScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 640.dp),
+                    .widthIn(max = 640.dp)
+                    .imePadding(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -864,12 +867,28 @@ fun VpnHotspotScreen(
                                         }
                                     }
 
+                                    val trimmedSsid = customSsidInput.trim()
+                                    val ssidValid = trimmedSsid.isNotEmpty()
+                                    val passwordValid = selectedSecurity == HotspotSecurity.OPEN || customPasswordInput.length >= 8
+                                    val credentialsValid = ssidValid && passwordValid
+                                    if (!credentialsValid && isRootAvailable) {
+                                        Text(
+                                            text = if (!ssidValid) {
+                                                tr("Укажите имя сети (SSID).", "Enter a network name (SSID).")
+                                            } else {
+                                                tr("Пароль WPA2/WPA3 должен содержать минимум 8 символов.", "WPA2/WPA3 password must be at least 8 characters.")
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+
                                     FilledTonalButton(
-                                        enabled = isRootAvailable,
+                                        enabled = isRootAvailable && credentialsValid,
                                         onClick = {
                                             hapticEngine.performSuccess(view)
                                             onSaveCustomHotspotConfig(
-                                                customSsidInput,
+                                                trimmedSsid,
                                                 customPasswordInput,
                                                 selectedBand,
                                                 selectedSecurity,
@@ -1144,89 +1163,31 @@ fun VpnHotspotScreen(
                     }
                 }
 
-                // 6. Pure-Black Open-Source Attribution Banner (Mygod/VPNHotspot)
+                // 6. Unified Open-Source Attribution Card (Mygod/VPNHotspot)
                 item(key = "hotspot_opensource_banner") {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.Black,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("hotspot_opensource_banner")
-                            .clickable {
-                                hapticEngine.performNavigationClick(view)
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Mygod/VPNHotspot")).apply {
-                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        },
-                                    )
-                                }
-                            },
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color.White.copy(alpha = 0.12f),
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Code,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = tr(
-                                            "Реализовано на базе Mygod/VPNHotspot",
-                                            "Built on open-source Mygod/VPNHotspot",
-                                        ),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color.White,
-                                    )
-                                    Text(
-                                        text = "OPEN SOURCE • GPL-3.0",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                        color = Color.White.copy(alpha = 0.62f),
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                    contentDescription = tr("Открыть GitHub", "Open GitHub"),
-                                    tint = Color.White.copy(alpha = 0.80f),
-                                    modifier = Modifier.size(18.dp),
+                    OpenSourceCreditCard(
+                        title = tr(
+                            "Реализовано на базе Mygod/VPNHotspot",
+                            "Built on open-source Mygod/VPNHotspot",
+                        ),
+                        licenseBadge = "OPEN SOURCE • GPL-3.0",
+                        description = tr(
+                            "Механизм раздачи VPN интегрирован напрямую из открытого проекта Mygod/VPNHotspot (цепочки vpnhotspot_fwd / vpnhotspot_masquerade, ip rule pref 17900, подмена TTL/Hop-Limit и Wi-Fi Direct Repeater).",
+                            "VPN tethering engine integrated directly from open-source Mygod/VPNHotspot (vpnhotspot_fwd / vpnhotspot_masquerade chains, ip rule pref 17900, TTL/Hop-Limit spoofing, and Wi-Fi Direct Repeater).",
+                        ),
+                        primaryUrlLabel = "github.com/Mygod/VPNHotspot",
+                        cardTestTag = "hotspot_opensource_banner",
+                        onPrimaryClick = {
+                            hapticEngine.performNavigationClick(view)
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Mygod/VPNHotspot")).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    },
                                 )
                             }
-                            Text(
-                                text = tr(
-                                    "Механизм раздачи VPN интегрирован напрямую из открытого проекта Mygod/VPNHotspot (цепочки vpnhotspot_fwd / vpnhotspot_masquerade, ip rule pref 17900, подмена TTL/Hop-Limit и Wi-Fi Direct Repeater).",
-                                    "VPN tethering engine integrated directly from open-source Mygod/VPNHotspot (vpnhotspot_fwd / vpnhotspot_masquerade chains, ip rule pref 17900, TTL/Hop-Limit spoofing, and Wi-Fi Direct Repeater).",
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.78f),
-                            )
-                            Text(
-                                text = "github.com/Mygod/VPNHotspot",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                color = Color.White.copy(alpha = 0.92f),
-                            )
-                        }
-                    }
+                        },
+                    )
                     Spacer(modifier = Modifier.height(24.dp))
                 }
             }

@@ -87,7 +87,9 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = appContainer.repository
     private val weatherRepository = appContainer.weatherRepository
     private var sniScanJob: Job? = null
+    private val liveReconnectLock = Any()
     private var liveReconnectDebounceJob: Job? = null
+    private var pendingLiveReconnectIsServerSwitch: Boolean = false
 
     @Volatile
     private var lastDisconnectRequestElapsedMs: Long = 0L
@@ -246,7 +248,7 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = FptnUiState(),
     )
 
@@ -612,18 +614,29 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
             ?: uiState.value.activeServer?.id
             ?: return false
 
-        liveReconnectDebounceJob?.cancel()
-        if (debounceMs <= 0L) {
-            FptnVpnService.startConnect(getApplication(), targetServerId, isServerSwitch = isServerSwitch)
-        } else {
-            liveReconnectDebounceJob = viewModelScope.launch {
-                delay(debounceMs)
-                val latest = VpnStateHolder.connectionState.value
-                if (latest.isTunnelBusyOrActive && latest !is VpnConnectionState.Disconnecting) {
-                    val freshTargetId = (latest as? VpnConnectionState.Connected)?.server?.id
-                        ?: uiState.value.activeServer?.id
-                        ?: targetServerId
-                    FptnVpnService.startConnect(getApplication(), freshTargetId, isServerSwitch = isServerSwitch)
+        synchronized(liveReconnectLock) {
+            val effectiveIsServerSwitch = pendingLiveReconnectIsServerSwitch || isServerSwitch
+            liveReconnectDebounceJob?.cancel()
+            if (debounceMs <= 0L) {
+                pendingLiveReconnectIsServerSwitch = false
+                liveReconnectDebounceJob = null
+                FptnVpnService.startConnect(getApplication(), targetServerId, isServerSwitch = effectiveIsServerSwitch)
+            } else {
+                pendingLiveReconnectIsServerSwitch = effectiveIsServerSwitch
+                liveReconnectDebounceJob = viewModelScope.launch {
+                    delay(debounceMs)
+                    val switchFlag = synchronized(liveReconnectLock) {
+                        val flag = pendingLiveReconnectIsServerSwitch
+                        pendingLiveReconnectIsServerSwitch = false
+                        flag
+                    }
+                    val latest = VpnStateHolder.connectionState.value
+                    if (latest.isTunnelBusyOrActive && latest !is VpnConnectionState.Disconnecting) {
+                        val freshTargetId = (latest as? VpnConnectionState.Connected)?.server?.id
+                            ?: uiState.value.activeServer?.id
+                            ?: targetServerId
+                        FptnVpnService.startConnect(getApplication(), freshTargetId, isServerSwitch = switchFlag)
+                    }
                 }
             }
         }
@@ -859,9 +872,15 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
                 val target = current.networkPresets.firstOrNull { it.id == presetId }
                 deletedName = target?.name.orEmpty()
                 val remaining = current.networkPresets.filterNot { it.id == presetId }
+                val deletingActive = current.activePresetId == presetId
                 current.copy(
                     networkPresets = remaining,
-                    activePresetId = if (current.activePresetId == presetId) null else current.activePresetId,
+                    activePresetId = if (deletingActive) null else current.activePresetId,
+                    manualOverrides = if (deletingActive) {
+                        current.manualOverrides - ManualOverrideKey.PRESET
+                    } else {
+                        current.manualOverrides
+                    },
                 )
             }
             if (deletedName.isNotEmpty()) {
@@ -1184,19 +1203,20 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
             BypassMethod.SNI_REALITY -> profile.sniSpoofingMode.nativeStrategyName()
         }
 
+        sniScanProgressFlow.value = SniScanProgress(isScanning = true)
         sniScanJob?.cancel()
         sniScanJob = viewModelScope.launch {
-            val catalog = withContext(Dispatchers.IO) {
-                SniAutoScanner.loadCatalogForCountryProfile(getApplication(), profile)
-            }
-            sniCatalogFlow.value = catalog
-            sniScanProgressFlow.value = SniScanProgress(
-                isScanning = true,
-                checkedCount = 0,
-                totalCount = catalog.size,
-                currentDomain = catalog.firstOrNull().orEmpty(),
-            )
             try {
+                val catalog = withContext(Dispatchers.IO) {
+                    SniAutoScanner.loadCatalogForCountryProfile(getApplication(), profile)
+                }
+                sniCatalogFlow.value = catalog
+                sniScanProgressFlow.value = SniScanProgress(
+                    isScanning = true,
+                    checkedCount = 0,
+                    totalCount = catalog.size,
+                    currentDomain = catalog.firstOrNull().orEmpty(),
+                )
                 val results = SniAutoScanner.autoScanForWorkingSni(
                     domains = catalog,
                     server = activeServer,
@@ -1231,8 +1251,15 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
                     sniScanProgressFlow.value = SniScanProgress(isScanning = false)
                     snackbarFlow.value = "${profile.flagEmoji} Рабочий SNI не найден - попробуйте сменить метод или сервер"
                 }
-            } catch (_: CancellationException) {
-                sniScanProgressFlow.value = SniScanProgress(isScanning = false)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                AppLogStore.warn("SniScan", "Ошибка автосканирования SNI для профиля ${profile.id}: ${e.message}")
+                snackbarFlow.value = "${profile.flagEmoji} Ошибка сканирования SNI: ${e.message ?: "неизвестный сбой"}"
+            } finally {
+                if (sniScanProgressFlow.value.isScanning) {
+                    sniScanProgressFlow.value = sniScanProgressFlow.value.copy(isScanning = false)
+                }
             }
         }
     }
@@ -1318,12 +1345,15 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAllowSecondaryVpnChaining(enabled: Boolean) {
         viewModelScope.launch {
-            repository.updateSettings { it.copy(allowSecondaryVpnChaining = enabled) }
+            var updatedSettings: VpnSettings? = null
+            repository.updateSettings { current ->
+                current.copy(allowSecondaryVpnChaining = enabled).also { updatedSettings = it }
+            }
             AppLogStore.info(
                 "RootMode",
-                "Совместимость с другим VPN (chaining поверх Stealth Root): ${if (enabled) "включена" else "выключена"}",
+                "Совместимость с другим VPN (chaining поверх Root): ${if (enabled) "включена" else "выключена"}",
             )
-            if (uiState.value.settings.useRootMode && triggerLiveReconnectIfVpnActive()) {
+            if (updatedSettings?.useRootMode == true && triggerLiveReconnectIfVpnActive()) {
                 snackbarFlow.value = "Цепочка VPN обновлена - переподключение Root-туннеля…"
             }
         }
@@ -1332,24 +1362,30 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
     fun updateRootTunInterfaceName(rawName: String) {
         viewModelScope.launch {
             val sanitized = com.example.domain.root.SafeRootRulePlanner.sanitizeTunName(rawName)
-            repository.updateSettings { it.copy(rootTunInterfaceName = sanitized) }
-            AppLogStore.info("RootMode", "Имя скрытого TUN-интерфейса задано: $sanitized")
-            if (uiState.value.settings.useRootMode && triggerLiveReconnectIfVpnActive()) {
+            var updatedSettings: VpnSettings? = null
+            repository.updateSettings { current ->
+                current.copy(rootTunInterfaceName = sanitized).also { updatedSettings = it }
+            }
+            AppLogStore.info("RootMode", "Имя TUN-интерфейса задано: $sanitized")
+            if (updatedSettings?.useRootMode == true && triggerLiveReconnectIfVpnActive()) {
                 snackbarFlow.value = "Интерфейс $sanitized сохранён - переподключение…"
             } else {
-                snackbarFlow.value = "Интерфейс скрытого TUN: $sanitized"
+                snackbarFlow.value = "Интерфейс TUN: $sanitized"
             }
         }
     }
 
     fun setRootAdaptiveBoostEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            repository.updateSettings { it.copy(rootAdaptiveBoostEnabled = enabled) }
+            var updatedSettings: VpnSettings? = null
+            repository.updateSettings { current ->
+                current.copy(rootAdaptiveBoostEnabled = enabled).also { updatedSettings = it }
+            }
             AppLogStore.info(
                 "RootBoost",
                 "Адаптивное ускорение Root TUN: ${if (enabled) "включено" else "выключено"}",
             )
-            if (uiState.value.settings.useRootMode && triggerLiveReconnectIfVpnActive()) {
+            if (updatedSettings?.useRootMode == true && triggerLiveReconnectIfVpnActive()) {
                 snackbarFlow.value = if (enabled) {
                     "Адаптивное ускорение включено - применяется к Root-туннелю…"
                 } else {
@@ -1367,9 +1403,12 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setRootDnsRedirectEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            repository.updateSettings { it.copy(rootDnsRedirectEnabled = enabled) }
+            var updatedSettings: VpnSettings? = null
+            repository.updateSettings { current ->
+                current.copy(rootDnsRedirectEnabled = enabled).also { updatedSettings = it }
+            }
             AppLogStore.info("RootMode", "DNS-перенаправление через iptables: ${if (enabled) "включено" else "выключено"}")
-            if (uiState.value.settings.useRootMode && triggerLiveReconnectIfVpnActive()) {
+            if (updatedSettings?.useRootMode == true && triggerLiveReconnectIfVpnActive()) {
                 snackbarFlow.value = "Правила DNS iptables обновлены — переподключение…"
             } else {
                 snackbarFlow.value = if (enabled) {
@@ -1383,10 +1422,13 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setRootGlobalTtlEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            repository.updateSettings { it.copy(rootGlobalTtlEnabled = enabled) }
-            val ttl = uiState.value.settings.rootGlobalTtlValue
+            var updatedSettings: VpnSettings? = null
+            repository.updateSettings { current ->
+                current.copy(rootGlobalTtlEnabled = enabled).also { updatedSettings = it }
+            }
+            val ttl = updatedSettings?.rootGlobalTtlValue ?: 64
             AppLogStore.info("RootMode", "Фиксация TTL через iptables (TTL=$ttl): ${if (enabled) "включена" else "выключена"}")
-            if (uiState.value.settings.useRootMode && triggerLiveReconnectIfVpnActive()) {
+            if (updatedSettings?.useRootMode == true && triggerLiveReconnectIfVpnActive()) {
                 snackbarFlow.value = if (enabled) {
                     "TTL=$ttl применён через iptables — переподключение…"
                 } else {
@@ -1405,8 +1447,11 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
     fun updateRootGlobalTtlValue(ttl: Int) {
         val clamped = ttl.coerceIn(32, 255)
         viewModelScope.launch {
-            repository.updateSettings { it.copy(rootGlobalTtlValue = clamped) }
-            if (uiState.value.settings.useRootMode && uiState.value.settings.rootGlobalTtlEnabled && triggerLiveReconnectIfVpnActive()) {
+            var updatedSettings: VpnSettings? = null
+            repository.updateSettings { current ->
+                current.copy(rootGlobalTtlValue = clamped).also { updatedSettings = it }
+            }
+            if (updatedSettings?.useRootMode == true && updatedSettings?.rootGlobalTtlEnabled == true && triggerLiveReconnectIfVpnActive()) {
                 snackbarFlow.value = "TTL обновлён на $clamped — переподключение…"
             } else {
                 snackbarFlow.value = "Значение TTL: $clamped"
@@ -1678,6 +1723,33 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun replaceCustomVpnDomains(rawDomains: Set<String>) {
+        val normalized = rawDomains.mapNotNull { SmartRfRouter.normalizeDomainRule(it) }.toSet()
+        viewModelScope.launch {
+            var savedCount = 0
+            var blockedCount = 0
+            repository.updateSettings { current ->
+                blockedCount = normalized.count {
+                    SmartRfRouter.checkDomainVpnOverrideError(it, current.bypassRegion) != null
+                }
+                val cleaned = normalized.filter {
+                    SmartRfRouter.checkDomainVpnOverrideError(it, current.bypassRegion) == null
+                }.toSet()
+                savedCount = cleaned.size
+                current.copy(
+                    customVpnDomains = cleaned,
+                    customDirectDomains = current.customDirectDomains - cleaned,
+                )
+            }
+            val reconnected = triggerLiveReconnectIfVpnActive(debounceMs = 800L)
+            snackbarFlow.value = when {
+                blockedCount > 0 -> "Сохранено: $savedCount • Пропущено защищённых РФ-доменов: $blockedCount"
+                reconnected -> "Список VPN-доменов обновлён ($savedCount) • Применяется в туннеле…"
+                else -> "Список VPN-доменов сохранён ($savedCount)"
+            }
+        }
+    }
+
     fun resetOriginalExperimentalDefaults() {
         viewModelScope.launch {
             repository.updateSettings { current ->
@@ -1703,7 +1775,7 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
     fun addCustomVpnDomain(raw: String) {
         val domain = SmartRfRouter.normalizeDomainRule(raw)
         if (domain == null) {
-            snackbarFlow.value = "Введите корректный домен (например, chatgpt.com)"
+            snackbarFlow.value = "Введите корректный домен (например, youtube.com)"
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -1807,7 +1879,7 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
                 val results = repository.pingDnsEntries(entries)
                 dnsPingResultsFlow.value = results
                 val fastest = entries
-                    .filter { it.category == DnsCategory.INTERNATIONAL_AI || it.category == DnsCategory.RU_ZONE_AI }
+                    .filter { it.category == DnsCategory.INTERNATIONAL || it.category == DnsCategory.RU_ZONE }
                     .ifEmpty { entries }
                     .mapNotNull { entry -> results[entry.id]?.let { rtt -> entry to rtt } }
                     .minByOrNull { it.second }
@@ -1905,19 +1977,26 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteDnsEntry(entryId: String) {
         viewModelScope.launch {
             var deletedTitle = ""
+            var deletedWasActive = false
             repository.updateSettings { current ->
                 val target = current.savedDnsEntries.firstOrNull { it.id == entryId }
                 deletedTitle = target?.title.orEmpty()
                 val remaining = current.savedDnsEntries.filterNot { it.id == entryId }
                 val wasActive = target != null && current.customDnsUrl.equals(target.urlOrHost, ignoreCase = true)
+                deletedWasActive = wasActive
                 val nextMode = if (wasActive && remaining.isEmpty()) DnsMode.AUTO_VPN else current.dnsMode
                 current.withDnsMode(
                     nextMode,
                     smartDnsUrl = if (wasActive) remaining.firstOrNull()?.urlOrHost.orEmpty() else current.customDnsUrl,
                 ).copy(savedDnsEntries = remaining)
             }
+            val reconnected = if (deletedWasActive) triggerLiveReconnectIfVpnActive() else false
             if (deletedTitle.isNotEmpty()) {
-                snackbarFlow.value = "DNS «$deletedTitle» удалён из списка"
+                snackbarFlow.value = if (reconnected) {
+                    "DNS «$deletedTitle» удалён — переподключение туннеля…"
+                } else {
+                    "DNS «$deletedTitle» удалён из списка"
+                }
             }
         }
     }
@@ -2074,7 +2153,7 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateGlowBarIntensity(value: Float) {
         viewModelScope.launch {
-            repository.updateSettings { it.copy(glowBarIntensity = value.coerceIn(0.20f, 1.30f)) }
+            repository.updateSettings { it.copy(glowBarIntensity = value.coerceIn(0.10f, 1.30f)) }
         }
     }
 
@@ -2431,6 +2510,12 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setCaptivePortalBypassPromptEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(captivePortalBypassPromptEnabled = enabled) }
+        }
+    }
+
     fun setAutoRotateSniOnFail(enabled: Boolean) {
         viewModelScope.launch { repository.updateSettings { it.copy(autoRotateSniOnFail = enabled) } }
     }
@@ -2732,8 +2817,9 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
             repository.updateSettings { current ->
                 val list = current.homeQuickTiles.toMutableList()
                 val idx = list.indexOf(tileId)
+                if (idx < 0 || list.isEmpty()) return@updateSettings current
                 val target = (idx + delta).coerceIn(0, list.lastIndex)
-                if (idx >= 0 && target != idx) {
+                if (target != idx) {
                     val item = list.removeAt(idx)
                     list.add(target, item)
                 }
@@ -2794,7 +2880,7 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
         val connectedMeta = state.connectionState as? VpnConnectionState.Connected
         val header = buildString {
             appendLine("=== FPTN CLIENT TECHNICAL DIAGNOSTICS ===")
-            appendLine("App: ${com.example.BuildConfig.VERSION_NAME} (${com.example.BuildConfig.VERSION_CODE}) | buildType=${com.example.BuildConfig.BUILD_TYPE}")
+            appendLine("App: v${com.example.BuildConfig.VERSION_NAME} (build ${com.example.BuildConfig.VERSION_CODE}) | buildType=${com.example.BuildConfig.BUILD_TYPE}")
             appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (${android.os.Build.DEVICE})")
             appendLine("Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}) | 64bit=${android.os.Process.is64Bit()} | ABIs=${android.os.Build.SUPPORTED_ABIS.joinToString(",")}")
             appendLine("Process: pid=${android.os.Process.myPid()} | uid=${android.os.Process.myUid()}")
@@ -2812,15 +2898,20 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
             appendLine("Root: available=${state.isRootAvailable} | useRootMode=${s.useRootMode} | rulesActive=${state.areRootRulesActive} | tun=${s.rootTunInterfaceName} | chaining=${s.allowSecondaryVpnChaining} | dnsNat=${s.rootDnsRedirectEnabled} | ttl=${s.rootGlobalTtlEnabled}(${s.rootGlobalTtlValue}) | boost=${s.rootAdaptiveBoostEnabled} | detail=${state.rootProbeDetail}")
             appendLine("Hotspot: sharing=${hotspot.isSharingActive} | up=${hotspot.upstreamInterface.ifBlank { "-" }}(tbl=${hotspot.upstreamTable.ifBlank { "-" }}) | shared=[${hotspot.activeSharedInterfaces.joinToString(",")}] | detected=[${hotspot.detectedInterfaces.joinToString(",") { it.name }}] | clients=${hotspot.activeClientCount} | ttl=${s.hotspotBypassCarrierTtl}(${s.hotspotTtlValue}) | ks=${s.hotspotKillSwitch}")
             appendLine("Routing: multiServerRules=${s.serverRoutingRules.size} (enabled=${s.serverRoutingRules.count { it.enabled }}) | globalExcl=${s.serverRoutingGlobalExcludedDomains.size} | theme=${s.themeMode.name}")
-            appendLine("Profiles: total=${state.profiles.size} | enabledServers=${state.enabledServers.size} | logEntries=${state.logs.size}")
+            appendLine("Profiles: total=${state.profiles.size} | enabledServers=${state.enabledServers.size} | logEntries=${AppLogStore.logs.value.size}")
         }
         return AppLogStore.exportAsText(diagnosticHeader = header)
     }
 
-    fun exportBackup(onReady: (String) -> Unit) {
+    fun exportBackup(passphrase: String? = null, onReady: (String) -> Unit) {
         viewModelScope.launch {
-            val json = repository.exportBackupJson()
-            onReady(json)
+            runCatching {
+                repository.exportBackupJson(passphrase = passphrase)
+            }.onSuccess { json ->
+                onReady(json)
+            }.onFailure { err ->
+                snackbarFlow.value = err.message ?: "Ошибка экспорта резервной копии"
+            }
         }
     }
 
@@ -2833,16 +2924,16 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exportRawTokensText(onReady: (String) -> Unit) {
         viewModelScope.launch {
-            val text = uiState.value.profiles
+            val text = repository.getAllProfiles()
                 .filter { it.rawToken.isNotBlank() }
                 .joinToString("\n\n") { "# ${it.name}\n${it.rawToken.trim()}" }
             onReady(text)
         }
     }
 
-    fun importBackup(jsonText: String) {
+    fun importBackup(jsonText: String, passphrase: String? = null) {
         viewModelScope.launch {
-            val res = repository.importBackupJson(jsonText)
+            val res = repository.importBackupJson(jsonText, passphrase = passphrase)
             res.onSuccess { (count, format) ->
                 snackbarFlow.value = "${format.title}: импортировано профилей - $count"
             }.onFailure { err ->
@@ -2861,7 +2952,8 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
             snackbarFlow.value = "Выберите целевой сервер"
             return
         }
-        if (cleanedDomains.isEmpty() && rule.appPackages.isEmpty()) {
+        val cleanedApps = rule.appPackages.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (cleanedDomains.isEmpty() && cleanedApps.isEmpty()) {
             snackbarFlow.value = "Укажите хотя бы один домен или приложение"
             return
         }
@@ -2877,12 +2969,19 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
             snackbarFlow.value = blockedDomainError
             return
         }
+        val blockedProtectedApp = cleanedApps.firstOrNull { pkg ->
+            ProtectedRuApps.isProtected(getApplication(), pkg)
+        }
+        if (blockedProtectedApp != null) {
+            snackbarFlow.value = "Приложение «$blockedProtectedApp» относится к защищённым сервисам РФ и не может быть направлено в VPN"
+            return
+        }
         val normalized = rule.copy(
             id = rule.id.ifBlank { "srule_${UUID.randomUUID().toString().take(8)}" },
             name = rule.name.trim(),
             domains = cleanedDomains,
             excludedDomains = cleanedExclusions,
-            appPackages = rule.appPackages.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
+            appPackages = cleanedApps,
             excludedAppPackages = rule.excludedAppPackages.map { it.trim() }.filter { it.isNotEmpty() }.toSet(),
             customDnsValue = cleanedDnsValue,
             customDnsFallbackIpv4 = rule.customDnsFallbackIpv4.trim(),
@@ -3066,21 +3165,26 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
+            var updatedManualInterfaces = emptySet<String>()
             repository.updateSettings {
-                it.copy(hotspotManualInterfaces = it.hotspotManualInterfaces + clean)
+                val next = it.hotspotManualInterfaces + clean
+                updatedManualInterfaces = next
+                it.copy(hotspotManualInterfaces = next)
             }
-            VpnHotspotManager.refreshStatus(manualInterfaces = uiState.value.settings.hotspotManualInterfaces + clean)
+            VpnHotspotManager.refreshStatus(manualInterfaces = updatedManualInterfaces)
             snackbarFlow.value = "Интерфейс $clean добавлен в список раздачи"
         }
     }
 
     fun removeHotspotManualInterface(interfaceName: String) {
         viewModelScope.launch {
-            val next = uiState.value.settings.hotspotManualInterfaces - interfaceName
+            var updatedManualInterfaces = emptySet<String>()
             repository.updateSettings {
+                val next = it.hotspotManualInterfaces - interfaceName
+                updatedManualInterfaces = next
                 it.copy(hotspotManualInterfaces = next)
             }
-            VpnHotspotManager.refreshStatus(manualInterfaces = next)
+            VpnHotspotManager.refreshStatus(manualInterfaces = updatedManualInterfaces)
         }
     }
 
@@ -3199,18 +3303,19 @@ class FptnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun safeShutdownBeforeExit() {
         val shouldCleanupRoot = RootShellManager.areRulesActive.value ||
-            uiState.value.isRootAvailable ||
+            RootShellManager.isRootAvailable.value ||
             VpnHotspotManager.state.value.isSharingActive
         VpnHotspotManager.stopWifiDirectRepeater()
         FptnVpnService.stopDisconnect(getApplication())
         if (shouldCleanupRoot) {
-            Thread({
+            val cleanupThread = Thread({
                 VpnHotspotManager.stopVpnSharingSynchronously()
                 RootShellManager.cleanupRulesSynchronously()
             }, "FptnExitRootCleanup").apply {
-                isDaemon = true
+                isDaemon = false
                 start()
             }
+            runCatching { cleanupThread.join(1_500L) }
         }
     }
 

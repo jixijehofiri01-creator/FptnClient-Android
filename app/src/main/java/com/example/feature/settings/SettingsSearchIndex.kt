@@ -118,7 +118,7 @@ object SettingsSearchIndex {
                 "тспу", "tspu", "ркн", "rkn", "camouflage", "decoy", "tls", "utls", "handshake",
                 "bypass", "цензура", "censorship", "белый список", "whitelist",
             ),
-            requiresDisconnectedVpn = true,
+            requiresDisconnectedVpn = false,
         ),
         SettingsSearchItem(
             id = "bypass_daily_sni_rotation",
@@ -150,7 +150,7 @@ object SettingsSearchIndex {
                 "sni_reality", "протокол", "protocol", "bypass", "обход", "dpi", "дпи",
                 "chrome", "firefox", "safari", "fingerprint", "отпечаток", "utls",
             ),
-            requiresDisconnectedVpn = true,
+            requiresDisconnectedVpn = false,
         ),
         SettingsSearchItem(
             id = "bypass_sliding_tunnel",
@@ -166,7 +166,7 @@ object SettingsSearchIndex {
                 "скользящий", "туннель", "sliding", "tunnel", "фрагментация", "fragment",
                 "websocket", "ws", "wss", "тспу", "throttling", "замедление",
             ),
-            requiresDisconnectedVpn = true,
+            requiresDisconnectedVpn = false,
         ),
         SettingsSearchItem(
             id = "bypass_mtu_ipv6",
@@ -182,7 +182,7 @@ object SettingsSearchIndex {
                 "mtu", "мту", "пакет", "размер пакета", "ipv6", "ипв6", "ip6", "tun", "туннель",
                 "packet", "size", "фрагментация",
             ),
-            requiresDisconnectedVpn = true,
+            requiresDisconnectedVpn = false,
         ),
         // ── DNS ──────────────────────────────────────────────────────────────
         SettingsSearchItem(
@@ -200,7 +200,7 @@ object SettingsSearchIndex {
                 "8.8.8.8", "google dns", "smart dns", "умный днс", "резолвер", "resolver",
                 "custom dns", "свой днс", "ipv4", "квад9", "quad9", "nextdns",
             ),
-            requiresDisconnectedVpn = true,
+            requiresDisconnectedVpn = false,
         ),
         // ── Split Tunneling ──────────────────────────────────────────────────
         SettingsSearchItem(
@@ -218,7 +218,7 @@ object SettingsSearchIndex {
                 "split", "tunneling", "per-app", "per app", "apps", "exclude", "include",
                 "whitelist", "blacklist", "белый список", "чёрный список", "банки", "госуслуги",
             ),
-            requiresDisconnectedVpn = true,
+            requiresDisconnectedVpn = false,
         ),
         SettingsSearchItem(
             id = "split_tunneling_domains",
@@ -234,7 +234,7 @@ object SettingsSearchIndex {
                 "домены", "сайты", "ру", "ru", "lan", "локальная сеть", "подсети", "cidr",
                 "domain", "domains", "bypass", "direct", "напрямую", "исключения сайтов",
             ),
-            requiresDisconnectedVpn = true,
+            requiresDisconnectedVpn = false,
         ),
         // ── Per-Server Routing ───────────────────────────────────────────────
         SettingsSearchItem(
@@ -248,7 +248,7 @@ object SettingsSearchIndex {
             sectionRu = "Маршрутизация",
             sectionEn = "Routing",
             keywords = listOf(
-                "маршрутизация", "правила", "экосистемы", "youtube", "chatgpt", "ai", "сервер для сайта",
+                "маршрутизация", "правила", "экосистемы", "youtube", "discord", "github", "сервер для сайта",
                 "server routing", "per-server", "multi-server", "routing", "rules", "domains",
             ),
         ),
@@ -284,7 +284,7 @@ object SettingsSearchIndex {
                 "dns queries", "blocked", "allowed", "wildcard", "redirect", "adaway", "реклама",
             ),
         ),
-        // ── Root & Stealth ───────────────────────────────────────────────────
+        // ── Root Mode ────────────────────────────────────────────────────────
         SettingsSearchItem(
             id = "root_mode",
             route = FptnRoutes.SETTINGS_ROOT,
@@ -297,7 +297,7 @@ object SettingsSearchIndex {
             sectionEn = "Root & Tethering",
             keywords = listOf(
                 "root", "рут", "su", "су", "magisk", "магиск", "kernelsu", "ksu", "apatch",
-                "iptables", "nftables", "tun", "цепочка", "chaining", "stealth", "невидимость",
+                "iptables", "nftables", "tun", "цепочка", "chaining",
                 "скрытие vpn", "hide vpn",
             ),
         ),
@@ -347,7 +347,23 @@ object SettingsSearchIndex {
             keywords = listOf(
                 "переподключение", "обрывы", "разрыв", "автоповтор", "сеть", "смена сети",
                 "reconnect", "auto reconnect", "handover", "network change", "retry", "retries",
-                "captive", "портал", "стабильность", "stability", "попытки", "таймаут", "timeout",
+                "стабильность", "stability", "попытки", "таймаут", "timeout",
+            ),
+        ),
+        SettingsSearchItem(
+            id = "stability_captive_portal",
+            route = FptnRoutes.SETTINGS_ADDITIONAL,
+            icon = SettingsSearchIcon.STABILITY,
+            titleRu = "Вход в открытый Wi-Fi (Captive Portal)",
+            titleEn = "Public Wi-Fi sign-in (Captive Portal)",
+            subtitleRu = "Уведомление с входом в обход VPN для отелей, кафе, метро и аэропортов",
+            subtitleEn = "Notification offering one-tap VPN bypass for hotel, cafe, and airport Wi-Fi portals",
+            sectionRu = "Стабильность и защита",
+            sectionEn = "Stability & Protection",
+            keywords = listOf(
+                "captive", "portal", "каптив", "портал", "открытая сеть", "открытый wifi", "открытый wi-fi",
+                "вход в сеть", "страница входа", "авторизация wifi", "отель", "кафе", "метро", "аэропорт",
+                "обход vpn", "войти в обход", "public wifi", "hotel", "airport", "sign in", "login page",
             ),
         ),
         SettingsSearchItem(
@@ -433,17 +449,17 @@ object SettingsSearchIndex {
             id = "appearance_glow_glass",
             route = FptnRoutes.SETTINGS_APPEARANCE,
             icon = SettingsSearchIcon.APPEARANCE,
-            titleRu = "Нижняя подсветка, стекло и эффекты",
-            titleEn = "Bottom ambient glow, glass & effects",
-            subtitleRu = "Мягкое свечение снизу, прозрачное стекло, погода и анимация флагов",
-            subtitleEn = "Diffused bottom glow, glass cards, weather atmosphere & flag matrix",
+            titleRu = "Нижняя подсветка, флаги и индикаторы",
+            titleEn = "Bottom glow, flags & indicators",
+            subtitleRu = "Подсветка в цветах флага, график скорости, автозапуск и анимации",
+            subtitleEn = "Country-flag bottom glow, speed graph, auto-start & flag matrix",
             sectionRu = "Оформление",
             sectionEn = "Appearance",
             keywords = listOf(
                 "подсветка", "свечение", "градиент", "полоска", "glow", "aurora", "ambient",
-                "стекло", "glass", "blur", "размытие", "погода", "weather", "дождь", "снег",
-                "солнце", "флаги", "флаг", "матрица", "flag", "matrix", "анимация", "animation",
+                "флаги", "флаг", "матрица", "flag", "matrix", "анимация", "animation",
                 "вибрация", "отклик", "haptics", "хаптика", "reduced motion",
+                "скорость", "график", "автозапуск", "live activity",
             ),
         ),
         // ── Permissions, Battery & Diagnostics ───────────────────────────────

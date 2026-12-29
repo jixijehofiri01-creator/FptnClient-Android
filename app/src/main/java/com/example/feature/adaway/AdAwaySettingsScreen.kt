@@ -88,10 +88,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.haptics.HapticEngine
+import com.example.core.ui.components.OpenSourceCreditCard
+import com.example.core.ui.components.OpenSourceCreditLink
 import com.example.core.ui.components.SettingsCardGroup
 import com.example.core.ui.components.SettingsDivider
 import com.example.core.ui.components.SettingsSectionHeader
 import com.example.core.ui.components.SettingsToggleRow
+import com.example.core.ui.components.UnifiedBannerTone
+import com.example.core.ui.components.UnifiedInfoBanner
 import com.example.core.ui.effects.GlassTier
 import com.example.core.ui.effects.glassBorderStroke
 import com.example.core.ui.effects.glassContainerColor
@@ -193,6 +197,13 @@ fun AdAwaySettingsScreen(
 
     LaunchedEffect(Unit) {
         RootAdAwayManager.initialize(context)
+        AdAwayTunnelDnsFilter.syncRecentQueriesSnapshot()
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 2) {
+            AdAwayTunnelDnsFilter.syncRecentQueriesSnapshot()
+        }
     }
 
     Scaffold(
@@ -267,6 +278,21 @@ fun AdAwaySettingsScreen(
                         },
                     )
                 }
+            }
+
+            item(key = "adaway_battery_tip") {
+                UnifiedInfoBanner(
+                    icon = Icons.Rounded.Shield,
+                    title = tr("Совет по батарее", "Battery tip"),
+                    subtitle = tr(
+                        "Выбирайте в раздельном туннелировании только нужные приложения — так VPN и блокировщик рекламы тратят меньше заряда в фоне.",
+                        "Select only the apps you need in Split Tunneling so VPN and ad blocking use less battery in the background.",
+                    ),
+                    tone = UnifiedBannerTone.INFO,
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .testTag("adaway_battery_tip_card"),
+                )
             }
 
             item(key = "adaway_section_tabs") {
@@ -776,115 +802,48 @@ fun AdAwaySettingsScreen(
                 }
             }
 
-            // Open-Source Attribution Banner (AdAway/AdAway) with clickable GitHub & Official Site links
+            // Unified Open-Source Attribution Card (AdAway/AdAway)
             item(key = "adaway_attribution_card") {
-                val cs = MaterialTheme.colorScheme
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = cs.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 600.dp)
-                        .testTag("adaway_attribution_card"),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = cs.primaryContainer,
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Code,
-                                        contentDescription = null,
-                                        tint = cs.onPrimaryContainer,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = tr(
-                                        "Реализовано на базе AdAway",
-                                        "Built on open-source AdAway",
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cs.onSurface,
-                                )
-                                Text(
-                                    text = "OPEN SOURCE • GPLv3+ • AdAway/AdAway",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                                    color = cs.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Text(
-                            text = tr(
-                                "Движок hosts-источников, списков исключений и перенаправлений, системного /system/etc/hosts и DNS-фильтрации внутри туннеля реализован на базе открытого проекта AdAway (AdAway/AdAway).",
-                                "Hosts source parser, allow/redirect rule engine, systemless /system/etc/hosts integration, and in-tunnel DNS filtering built on open-source AdAway (AdAway/AdAway).",
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant,
+                val openLink: (String) -> Unit = { url ->
+                    hapticEngine.performNavigationClick(view)
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            },
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    hapticEngine.performNavigationClick(view)
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/AdAway/AdAway")).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            },
-                                        )
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("adaway_github_link_button"),
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("GitHub", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    hapticEngine.performNavigationClick(view)
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://adaway.org")).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            },
-                                        )
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("adaway_website_link_button"),
-                            ) {
-                                Icon(Icons.Rounded.Language, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("adaway.org", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
                     }
                 }
+                OpenSourceCreditCard(
+                    title = tr(
+                        "Реализовано на базе AdAway",
+                        "Built on open-source AdAway",
+                    ),
+                    licenseBadge = "OPEN SOURCE • GPLv3+ • AdAway/AdAway",
+                    description = tr(
+                        "Движок hosts-источников, списков исключений и перенаправлений, системного /system/etc/hosts и DNS-фильтрации внутри туннеля реализован на базе открытого проекта AdAway (AdAway/AdAway).",
+                        "Hosts source parser, allow/redirect rule engine, systemless /system/etc/hosts integration, and in-tunnel DNS filtering built on open-source AdAway (AdAway/AdAway).",
+                    ),
+                    primaryUrlLabel = "github.com/AdAway/AdAway",
+                    cardTestTag = "adaway_attribution_card",
+                    onPrimaryClick = { openLink("https://github.com/AdAway/AdAway") },
+                    secondaryLinks = listOf(
+                        OpenSourceCreditLink(
+                            label = "GitHub",
+                            url = "https://github.com/AdAway/AdAway",
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            testTag = "adaway_github_link_button",
+                        ),
+                        OpenSourceCreditLink(
+                            label = "adaway.org",
+                            url = "https://adaway.org",
+                            icon = Icons.Rounded.Language,
+                            testTag = "adaway_website_link_button",
+                        ),
+                    ),
+                    onOpenUrl = openLink,
+                    modifier = Modifier.widthIn(max = 600.dp),
+                )
             }
 
             item(key = "adaway_bottom_spacer") {

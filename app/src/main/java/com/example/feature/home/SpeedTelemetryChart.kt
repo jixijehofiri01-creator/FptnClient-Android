@@ -12,13 +12,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,8 +44,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.R
+import com.example.core.ui.components.UnifiedCard
 import com.example.core.ui.localization.LocalIsRussian
 import com.example.core.ui.theme.JetBrainsMonoFamily
+import android.os.SystemClock
 import com.example.domain.model.TrafficStats
 import com.example.vpn.service.VpnStateHolder
 import kotlinx.coroutines.delay
@@ -68,13 +69,17 @@ fun LiveSpeedTelemetryCard(
 ) {
     val stats by VpnStateHolder.trafficStats.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    var elapsedSeconds by remember(connectedAtMillis) {
-        mutableLongStateOf(((System.currentTimeMillis() - connectedAtMillis) / 1000L).coerceAtLeast(0L))
+    val monotonicStartMs = remember(connectedAtMillis) {
+        val initialElapsedMs = (System.currentTimeMillis() - connectedAtMillis).coerceAtLeast(0L)
+        SystemClock.elapsedRealtime() - initialElapsedMs
     }
-    LaunchedEffect(connectedAtMillis, lifecycleOwner) {
+    var elapsedSeconds by remember(monotonicStartMs) {
+        mutableLongStateOf(((SystemClock.elapsedRealtime() - monotonicStartMs) / 1000L).coerceAtLeast(0L))
+    }
+    LaunchedEffect(monotonicStartMs, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                elapsedSeconds = ((System.currentTimeMillis() - connectedAtMillis) / 1000L).coerceAtLeast(0L)
+                elapsedSeconds = ((SystemClock.elapsedRealtime() - monotonicStartMs) / 1000L).coerceAtLeast(0L)
                 delay(1000L)
             }
         }
@@ -128,23 +133,11 @@ fun SpeedTelemetryCard(
     val reusableLinePath = remember { Path() }
     val reusableFillPath = remember { Path() }
 
-    val cs = MaterialTheme.colorScheme
-    val oledCardBorder = if (cs.background.red + cs.background.green + cs.background.blue < 0.01f) {
-        androidx.compose.foundation.BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f))
-    } else {
-        null
-    }
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("home_speed_telemetry_card"),
-        shape = MaterialTheme.shapes.large,
-        border = oledCardBorder,
-        colors = CardDefaults.cardColors(
-            containerColor = cs.surfaceContainerLow,
-        ),
+    UnifiedCard(
+        modifier = modifier.testTag("home_speed_telemetry_card"),
+        contentPadding = PaddingValues(20.dp),
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             val isRussian = LocalIsRussian.current
             Row(
                 modifier = Modifier.fillMaxWidth(),

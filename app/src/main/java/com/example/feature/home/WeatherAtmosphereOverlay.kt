@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.example.core.performance.DevicePerformanceProfile
 import com.example.core.performance.DevicePerformanceTier
+import com.example.core.ui.theme.LocalReducedMotion
 import com.example.domain.model.WeatherEffectMode
 import kotlinx.coroutines.delay
 import kotlin.math.sin
@@ -184,10 +185,12 @@ fun WeatherAtmosphereOverlay(
         }
     }
 
+    val reducedMotion = LocalReducedMotion.current
     val frameTickState = remember { mutableLongStateOf(0L) }
     val isSlowGradientOnly = particleCount == 0
-    val frameIntervalMs = if (isSlowGradientOnly) 50L else 33L
-    LaunchedEffect(mode, frameIntervalMs, lifecycleOwner) {
+    val frameIntervalMs = if (isSlowGradientOnly) 66L else 40L
+    LaunchedEffect(mode, frameIntervalMs, reducedMotion, lifecycleOwner) {
+        if (reducedMotion) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             simClock.lastNanos = System.nanoTime()
             while (true) {

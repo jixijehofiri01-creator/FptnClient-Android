@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -83,6 +84,9 @@ import com.example.domain.routing.ProtectedRuApps
 import com.example.core.haptics.HapticEngine
 import com.example.core.ui.components.CachedAppIcon
 import com.example.core.ui.components.SettingsCardGroup
+import com.example.core.ui.components.UnifiedBannerTone
+import com.example.core.ui.components.UnifiedInfoBanner
+import com.example.core.ui.components.standardCardBorder
 import com.example.core.ui.components.SettingsDivider
 import com.example.core.ui.localization.localizedShortTitle
 import com.example.core.ui.localization.localizedSubtitle
@@ -216,6 +220,7 @@ fun TunnelingSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .padding(horizontal = 20.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = 56.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -243,60 +248,33 @@ fun TunnelingSettingsScreen(
             // Multi-Server Split Tunneling entry card (works both without Root and with Root)
             item(key = "tunneling_server_routing_entry") {
                 val activeServerRulesCount = settings.serverRoutingRules.count { it.enabled }
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 600.dp)
-                        .clickable {
-                            hapticEngine.performNavigationClick(view)
-                            onOpenServerRouting()
-                        }
-                        .testTag("tunneling_open_server_routing_card"),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                UnifiedInfoBanner(
+                    icon = Icons.Rounded.Hub,
+                    title = tr(
+                        "Маршрутизация по серверам (Multi-Server)",
+                        "Per-Server Split Tunneling (Multi-Server)",
                     ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Hub,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(26.dp),
+                    subtitle = if (activeServerRulesCount > 0) {
+                        tr(
+                            "Направляйте домены, экосистемы и приложения на разные серверы с исключениями",
+                            "Route domains, ecosystems & apps to different servers with exclusions",
                         )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = tr(
-                                    "Маршрутизация по серверам (Multi-Server)",
-                                    "Per-Server Split Tunneling (Multi-Server)",
-                                ),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                            Text(
-                                text = if (activeServerRulesCount > 0) {
-                                    tr(
-                                        "Активно правил: $activeServerRulesCount • Направляйте домены, экосистемы и приложения на разные серверы с исключениями",
-                                        "Active rules: $activeServerRulesCount • Route domains, ecosystems & apps to different servers with exclusions",
-                                    )
-                                } else {
-                                    tr(
-                                        "Направляйте нужные сайты, поддомены и приложения через отдельные серверы FPTN (без Root и с Root)",
-                                        "Route specific sites, subdomains & apps through dedicated FPTN servers (non-Root & Root)",
-                                    )
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
-                            )
-                        }
-                    }
-                }
+                    } else {
+                        tr(
+                            "Направляйте нужные сайты, поддомены и приложения через отдельные серверы FPTN (без Root и с Root)",
+                            "Route specific sites, subdomains & apps through dedicated FPTN servers (non-Root & Root)",
+                        )
+                    },
+                    badge = if (activeServerRulesCount > 0) tr("Правил: $activeServerRulesCount", "Rules: $activeServerRulesCount") else null,
+                    tone = UnifiedBannerTone.INFO,
+                    onClick = {
+                        hapticEngine.performNavigationClick(view)
+                        onOpenServerRouting()
+                    },
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .testTag("tunneling_open_server_routing_card"),
+                )
             }
 
             // Section 1: Regional bypass + MTU + IPv6
@@ -850,6 +828,7 @@ fun TunnelingSettingsScreen(
                         .fillMaxWidth()
                         .widthIn(max = 600.dp),
                     shape = MaterialTheme.shapes.large,
+                    border = standardCardBorder(),
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     ),
@@ -975,6 +954,16 @@ fun TunnelingSettingsScreen(
                         text = tr("Приложения (Per-App VPN)", "Per-App VPN"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    UnifiedInfoBanner(
+                        icon = Icons.Rounded.VerifiedUser,
+                        title = tr("Совет по батарее", "Battery tip"),
+                        subtitle = tr(
+                            "Выбирайте только нужные приложения — так VPN и блокировщик тратят меньше заряда в фоне.",
+                            "Select only the apps you need — VPN and ad blocking use less battery in the background.",
+                        ),
+                        tone = UnifiedBannerTone.INFO,
+                        modifier = Modifier.testTag("tunneling_battery_tip_card"),
                     )
                     SettingsCardGroup {
                         SplitTunnelMode.entries.forEachIndexed { idx, mode ->

@@ -236,7 +236,8 @@ fun PullToConnectTrack(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val shouldPulse = (isConnecting || isDisconnecting) && isResumed
+    val reducedMotion = com.example.core.ui.theme.LocalReducedMotion.current
+    val shouldPulse = (isConnecting || isDisconnecting) && isResumed && !reducedMotion
     val puckBreathingScaleState = if (shouldPulse) {
         val connectingPulse = rememberInfiniteTransition(label = "puckPulse")
         connectingPulse.animateFloat(
@@ -363,15 +364,18 @@ fun PullToConnectTrack(
             }
         }
 
+        var liveDragOffsetPx by remember { mutableFloatStateOf(0f) }
+        fun displayedDragPx(): Float = if (isUserDragging) liveDragOffsetPx else dragOffsetPx.value
+
         // Discrete threshold states so dragging/springing NEVER recomposes the whole track at 120fps!
         val isPastMidpoint by remember(maxDragPx) {
-            derivedStateOf { (dragOffsetPx.value / maxDragPx) > 0.5f }
+            derivedStateOf { (displayedDragPx() / maxDragPx) > 0.5f }
         }
         val showReleaseToConnect by remember(maxDragPx, isConnected, isConnecting) {
-            derivedStateOf { isUserDragging && !isConnected && !isConnecting && (dragOffsetPx.value / maxDragPx) > 0.62f }
+            derivedStateOf { isUserDragging && !isConnected && !isConnecting && (displayedDragPx() / maxDragPx) > 0.62f }
         }
         val showReleaseToDisconnect by remember(maxDragPx, isConnected) {
-            derivedStateOf { isUserDragging && isConnected && (dragOffsetPx.value / maxDragPx) < 0.40f }
+            derivedStateOf { isUserDragging && isConnected && (displayedDragPx() / maxDragPx) < 0.40f }
         }
 
         // Report current resting wave anchor whenever connection state updates
@@ -387,7 +391,7 @@ fun PullToConnectTrack(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val progress = (dragOffsetPx.value / maxDragPx).coerceIn(0f, 1f)
+                    val progress = (displayedDragPx() / maxDragPx).coerceIn(0f, 1f)
                     val fillW = size.width * (0.16f + progress * 0.84f).coerceIn(0f, 1f)
                     val r = size.height * 0.5f
                     drawRoundRect(
@@ -451,7 +455,7 @@ fun PullToConnectTrack(
         Box(
             modifier = Modifier
                 .padding(paddingDp)
-                .offset { IntOffset(dragOffsetPx.value.roundToInt(), 0) }
+                .offset { IntOffset(displayedDragPx().roundToInt(), 0) }
                 .size(thumbSizeDp)
                 .graphicsLayer {
                     val s = puckBreathingScaleState?.value ?: 1f
@@ -507,6 +511,7 @@ fun PullToConnectTrack(
                                 if (distSq > dragLockSlopPx * dragLockSlopPx) {
                                     if (!isConnecting && absDx >= absDy * 0.85f) {
                                         horizontalLocked = true
+                                        liveDragOffsetPx = dragOffsetPx.value
                                         isUserDragging = true
                                         hapticEngine.resetPullTension()
                                     } else if (absDy > dragLockSlopPx * 1.25f && absDy > absDx * 1.25f) {
@@ -520,13 +525,17 @@ fun PullToConnectTrack(
                                 change.consume()
                                 absDragX += kotlin.math.abs(delta.x)
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                val next = (dragOffsetPx.value + delta.x).coerceIn(0f, maxDragPx)
-                                scope.launch { dragOffsetPx.snapTo(next) }
+                                val next = (liveDragOffsetPx + delta.x).coerceIn(0f, maxDragPx)
+                                liveDragOffsetPx = next
                                 val frac = if (isConnected) 1f - (next / maxDragPx) else (next / maxDragPx)
                                 hapticEngine.onPullProgress(frac, isDisconnectingPull = isConnected)
                             }
                         }
 
+                        val finalDragPx = if (horizontalLocked) liveDragOffsetPx else dragOffsetPx.value
+                        if (horizontalLocked) {
+                            scope.launch { dragOffsetPx.snapTo(finalDragPx) }
+                        }
                         isUserDragging = false
                         hapticEngine.resetPullTension()
 
@@ -534,6 +543,7 @@ fun PullToConnectTrack(
                             // Restore resting position if cancelled mid-drag
                             val restTarget = if (isConnected || isConnecting) maxDragPx else 0f
                             scope.launch {
+                                dragOffsetPx.snapTo(finalDragPx)
                                 dragOffsetPx.animateTo(
                                     targetValue = restTarget,
                                     animationSpec = spring(
@@ -553,7 +563,7 @@ fun PullToConnectTrack(
                             return@awaitEachGesture
                         }
 
-                        val frac = dragOffsetPx.value / maxDragPx
+                        val frac = finalDragPx / maxDragPx
                         if (!isConnected) {
                             if (frac >= 0.48f || vx > 480f) {
                                 hapticEngine.onPullHoldLatch()

@@ -85,6 +85,7 @@ fun StabilitySettingsScreen(
     onUpdateAutoPingInterval: (Int) -> Unit,
     onToggleReconnectOnFailure: (Boolean) -> Unit,
     onToggleReconnectOnNetworkChange: (Boolean) -> Unit,
+    onToggleCaptivePortalBypassPrompt: (Boolean) -> Unit = {},
     onUpdateMaxReconnectAttempts: (Int) -> Unit,
     onUpdateReconnectDelaySec: (Int) -> Unit,
     onUpdateHandshakeTimeoutSec: (Int) -> Unit,
@@ -647,6 +648,20 @@ fun StabilitySettingsScreen(
                 )
                 SettingsCardGroup(modifier = Modifier.tourAnchor("additional_watchdog_card")) {
                     SettingsToggleRow(
+                        title = tr("Уведомление о входе в открытый Wi-Fi (Captive Portal)", "Public Wi-Fi sign-in alert (Captive Portal)"),
+                        subtitle = tr(
+                            "Когда сеть требует авторизации на странице входа, предложить войти в обход VPN",
+                            "When a Wi-Fi network requires web sign-in, offer a one-tap bypass outside VPN",
+                        ),
+                        checked = settings.captivePortalBypassPromptEnabled,
+                        testTag = "additional_captive_portal_toggle",
+                        onCheckedChange = {
+                            hapticEngine.performToggle(view, it)
+                            onToggleCaptivePortalBypassPrompt(it)
+                        },
+                    )
+                    SettingsDivider()
+                    SettingsToggleRow(
                         title = tr("Автосмена сервера при критическом сбое", "Auto-switch server on critical outage"),
                         subtitle = tr(
                             "По умолчанию выключено: клиент держит выбранный сервер и лишь предлагает переключение при полном отказе. Включите для автоперехода.",
@@ -721,7 +736,13 @@ fun StabilitySettingsScreen(
                             hapticEngine = hapticEngine,
                             onValueCommit = { raw ->
                                 val next = raw.roundToInt().coerceIn(2, 25)
-                                if (next != settings.watchdogProbeSec) onUpdateWatchdogProbeSec(next)
+                                if (next != settings.watchdogProbeSec) {
+                                    onUpdateWatchdogProbeSec(next)
+                                    val minStall = (next + 2).coerceAtMost(55)
+                                    if (settings.watchdogStallSec < minStall) {
+                                        onUpdateWatchdogStallSec(minStall)
+                                    }
+                                }
                             },
                         )
                         SettingsDivider()
@@ -740,7 +761,13 @@ fun StabilitySettingsScreen(
                             hapticEngine = hapticEngine,
                             onValueCommit = { raw ->
                                 val next = raw.roundToInt().coerceIn(4, 55)
-                                if (next != settings.watchdogStallSec) onUpdateWatchdogStallSec(next)
+                                if (next != settings.watchdogStallSec) {
+                                    onUpdateWatchdogStallSec(next)
+                                    val maxProbe = (next - 2).coerceIn(2, 25)
+                                    if (settings.watchdogProbeSec > maxProbe) {
+                                        onUpdateWatchdogProbeSec(maxProbe)
+                                    }
+                                }
                             },
                         )
                         SettingsDivider()

@@ -41,6 +41,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -73,10 +76,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -89,6 +98,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedButtonStyle
+import com.example.core.ui.components.UnifiedCard
 import com.example.core.ui.localization.tr
 import com.example.feature.onboarding.tourAnchor
 import com.example.vpn.hotspot.VpnHotspotManager
@@ -264,17 +276,7 @@ fun HomeScreen(
 
     // Periodically evaluate astronomical NOAA solar phase every 60s only when Home is active
     var solarMinuteTick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(settings.enableSolarAtmosphere, isRouteActive) {
-        if (settings.enableSolarAtmosphere && isRouteActive) {
-            while (true) {
-                solarMinuteTick = System.currentTimeMillis() / 60_000L
-                delay(60_000L)
-            }
-        }
-    }
-    val solarState = remember(settings.enableSolarAtmosphere, solarMinuteTick) {
-        if (settings.enableSolarAtmosphere) SolarAtmosphereEngine.evaluate() else null
-    }
+    // Time-of-day and weather overlays removed for crisp, zero-overhead Home rendering
 
     // Cache last error info so AnimatedVisibility fades & collapses smoothly when Error clears
     var cachedErrorInfo by remember { mutableStateOf<VpnErrorInfo?>(null) }
@@ -302,13 +304,6 @@ fun HomeScreen(
     val secondaryAccent = MaterialTheme.colorScheme.secondary
     val bgColor = MaterialTheme.colorScheme.background
 
-    val effectiveWeatherMode = remember(settings.weatherEffectMode, uiState.liveWeather.condition) {
-        when (settings.weatherEffectMode) {
-            WeatherEffectMode.AUTO_LOCATION -> uiState.liveWeather.condition
-            else -> settings.weatherEffectMode
-        }
-    }
-
     // Unrecognized server locations automatically resolve to Pirate Flag for the Mystery Glass Shatter reveal
     val activeHeroCountryCode = when (connState) {
         is VpnConnectionState.Connected -> connState.server.countryCode ?: com.example.domain.model.CountryFlagResolver.CODE_PIRATE
@@ -328,30 +323,17 @@ fun HomeScreen(
             .fillMaxSize()
             .background(bgColor)
             .drawBehind {
-                // When Time-of-Day is OFF, render the soft rounded-oval frosted edge-glass in the chosen gradient palette.
-                // When Time-of-Day is ON, SolarAtmosphereBackdrop tints that exact same oval frosted glass in the time-of-day palette.
-                if (solarState == null || !isRouteActive) {
-                    backdropBrushCache.drawBackdrop(
-                        scope = this,
-                        gradientStyle = settings.backgroundGradientStyle,
-                        statusAccent = statusAccentState.value,
-                        secondaryAccent = secondaryAccent,
-                        isConnected = isConnected,
-                    )
-                }
+                backdropBrushCache.drawBackdrop(
+                    scope = this,
+                    gradientStyle = settings.backgroundGradientStyle,
+                    statusAccent = statusAccentState.value,
+                    secondaryAccent = secondaryAccent,
+                    isConnected = isConnected,
+                )
             },
         contentAlignment = Alignment.TopCenter,
     ) {
-        // Subtle rounded-oval frosted edge-glass tinted in the current Time-of-Day palette
-        if (solarState != null && isRouteActive) {
-            com.example.core.ui.effects.SolarAtmosphereBackdrop(
-                solarState = solarState,
-                intensity = settings.solarAtmosphereIntensity,
-                animate = true,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
+        val reducedMotion = LocalReducedMotion.current
         val isTabletTwoPane = maxWidth >= 600.dp
 
         // Large atmospheric silk-cloth flag backdrop (pauses GPU physics loop when off Home route)
@@ -377,37 +359,6 @@ fun HomeScreen(
                 .height(if (isTabletTwoPane) 460.dp else 380.dp)
                 .align(Alignment.TopCenter),
         )
-
-        // Smooth crossfaded 3D volumetric weather atmosphere (only runs while Home route is active - zero background GPU waste!)
-        if (isRouteActive) {
-            androidx.compose.animation.Crossfade(
-                targetState = effectiveWeatherMode,
-                animationSpec = tween(durationMillis = 1400, easing = SmoothEase),
-                label = "weatherSmoothCrossfade",
-                modifier = Modifier.fillMaxSize(),
-            ) { targetWeather ->
-                if (targetWeather != WeatherEffectMode.OFF && targetWeather != WeatherEffectMode.AUTO_LOCATION) {
-                    WeatherAtmosphereOverlay(
-                        mode = targetWeather,
-                        intensity = settings.weatherIntensity,
-                        windStrength = settings.weatherWindStrength,
-                        fogDepth = settings.weatherFogDepth,
-                        enableHaptics = settings.enableHaptics && settings.enableWeatherHaptics,
-                        onRaindropImpact = { strength, isDrizzle, isHeavy ->
-                            hapticEngine.onRaindropImpact(
-                                intensity = strength,
-                                isDrizzle = isDrizzle,
-                                isHeavy = isHeavy,
-                            )
-                        },
-                        onThunderPulse = { hapticEngine.onDistantThunder() },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-        }
-
-        val reducedMotion = LocalReducedMotion.current
 
         val heroHeaderSection: @Composable () -> Unit = {
             val rootActiveMode = uiState.isRootAvailable && settings.useRootMode
@@ -1087,16 +1038,39 @@ fun HomeScreen(
                 }
             }
         } else {
+            val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            val density = LocalDensity.current
+            val statusBarTopPx = with(density) { statusBarTop.toPx() }
+            val topFadeEndPx = with(density) { (statusBarTop + 22.dp).toPx() }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
                     .let { m -> if (applyNavBarsInset) m.navigationBarsPadding() else m }
-                    .widthIn(max = 600.dp),
+                    .widthIn(max = 600.dp)
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        // Pure transparent alpha dissolve (BlendMode.DstIn): fades scrolled cards
+                        // cleanly into transparency under status icons with ZERO dark color bar over the wallpaper!
+                        if (topFadeEndPx > 1f) {
+                            val clearStop = (statusBarTopPx * 0.65f / topFadeEndPx).coerceIn(0.08f, 0.65f)
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    clearStop to Color.Transparent,
+                                    1.0f to Color.Black,
+                                    startY = 0f,
+                                    endY = topFadeEndPx,
+                                ),
+                                size = Size(size.width, topFadeEndPx),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                    },
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
-                    top = 12.dp,
+                    top = statusBarTop + 12.dp,
                     bottom = bottomNavInset + 12.dp,
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1157,22 +1131,19 @@ private fun HomeDirectRootHotspotBar(
 ) {
     val hotspotState by VpnHotspotManager.state.collectAsStateWithLifecycle()
     val isActive = hotspotState.isSharingActive
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = if (isActive) {
-            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.86f)
+    UnifiedCard(
+        selected = isActive,
+        containerColor = if (isActive) {
+            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            null
         },
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_direct_root_hotspot_bar")
-            .clickable(onClick = onOpenHotspotSettings),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        onClick = onOpenHotspotSettings,
+        modifier = Modifier.testTag("home_direct_root_hotspot_bar"),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1245,73 +1216,60 @@ private fun CriticalFailoverSuggestionBanner(
     onSwitchServer: () -> Unit,
     onStay: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
-        tonalElevation = 4.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("home_critical_failover_banner"),
+    UnifiedCard(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.86f),
+        contentPadding = PaddingValues(16.dp),
+        modifier = Modifier.testTag("home_critical_failover_banner"),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SwapHoriz,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(22.dp),
+            Icon(
+                imageVector = Icons.Rounded.SwapHoriz,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = tr(
+                        "Сервер ${suggestion.failedServer.cleanName} не отвечает",
+                        "Server ${suggestion.failedServer.cleanName} is unreachable",
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = tr(
-                            "Сервер ${suggestion.failedServer.cleanName} не отвечает",
-                            "Server ${suggestion.failedServer.cleanName} is unreachable",
-                        ),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Text(
-                        text = tr(
-                            "${suggestion.reason}. Выбранный сервер сохранён — переключиться на ${suggestion.suggestedServer.cleanName}?",
-                            "${suggestion.reason}. Selected server is held — switch to ${suggestion.suggestedServer.cleanName}?",
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
-                    )
-                }
+                Text(
+                    text = tr(
+                        "${suggestion.reason}. Выбранный сервер сохранён — переключиться на ${suggestion.suggestedServer.cleanName}?",
+                        "${suggestion.reason}. Selected server is held — switch to ${suggestion.suggestedServer.cleanName}?",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            UnifiedActionButton(
+                label = tr(
+                    "Переключить на ${suggestion.suggestedServer.cleanName}",
+                    "Switch to ${suggestion.suggestedServer.cleanName}",
+                ),
+                style = UnifiedButtonStyle.TONAL,
+                testTag = "critical_failover_accept_button",
+                onClick = onSwitchServer,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onStay,
+                modifier = Modifier.testTag("critical_failover_dismiss_button"),
             ) {
-                FilledTonalButton(
-                    onClick = onSwitchServer,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("critical_failover_accept_button"),
-                ) {
-                    Text(
-                        text = tr(
-                            "Переключить на ${suggestion.suggestedServer.cleanName}",
-                            "Switch to ${suggestion.suggestedServer.cleanName}",
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                TextButton(
-                    onClick = onStay,
-                    modifier = Modifier.testTag("critical_failover_dismiss_button"),
-                ) {
-                    Text(tr("Остаться", "Stay"))
-                }
+                Text(tr("Остаться", "Stay"))
             }
         }
     }

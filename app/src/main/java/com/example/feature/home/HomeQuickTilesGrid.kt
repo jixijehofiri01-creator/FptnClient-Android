@@ -74,9 +74,12 @@ import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.core.haptics.HapticEngine
 import com.example.core.ui.components.SafeBottomSheetDialog
+import com.example.core.ui.components.StandardSelectionTick
 import com.example.core.ui.localization.localizedTitle
 import com.example.core.ui.localization.tr
 import com.example.core.ui.theme.JetBrainsMonoFamily
+import com.example.core.ui.theme.expressiveBounce
+import com.example.core.ui.theme.rememberExpressiveInteractionSource
 import com.example.domain.model.BypassMethod
 import com.example.domain.model.BypassRegion
 import com.example.domain.model.DnsMode
@@ -148,7 +151,11 @@ fun HomeQuickSettingsGrid(
     val visibleTiles = remember(settings.homeQuickTiles, isRootAvailable) {
         settings.homeQuickTiles
             .distinct()
-            .filter { tile -> !tile.requiresRoot || isRootAvailable }
+            .filter { tile ->
+                tile != HomeQuickTileId.WEATHER_EFFECT &&
+                    tile != HomeQuickTileId.SOLAR_GLASS &&
+                    (!tile.requiresRoot || isRootAvailable)
+            }
     }
 
     // Flat 2D drag-and-drop state: single container, uniform 104dp tile geometry, zero layout jitter.
@@ -199,7 +206,10 @@ fun HomeQuickSettingsGrid(
 
     val availableToAddCount = remember(liveTiles, isRootAvailable) {
         HomeQuickTileId.entries.count { tile ->
-            (!tile.requiresRoot || isRootAvailable) && tile !in liveTiles
+            tile != HomeQuickTileId.WEATHER_EFFECT &&
+                tile != HomeQuickTileId.SOLAR_GLASS &&
+                (!tile.requiresRoot || isRootAvailable) &&
+                tile !in liveTiles
         }
     }
 
@@ -884,7 +894,7 @@ internal fun QuickOptionPickerDialog(
             }
 
             if (!footerActionLabel.isNullOrBlank() && onFooterAction != null) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 OutlinedButton(
                     onClick = {
                         onDismiss()
@@ -893,6 +903,7 @@ internal fun QuickOptionPickerDialog(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 6.dp)
                         .heightIn(min = 50.dp)
                         .let { m -> if (footerActionTestTag != null) m.testTag(footerActionTestTag) else m },
                 ) {
@@ -914,6 +925,7 @@ private fun QuickOptionRowCard(
     onClick: () -> Unit,
 ) {
     Surface(
+        onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = if (item.selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
@@ -923,13 +935,12 @@ private fun QuickOptionRowCard(
         border = if (item.selected) {
             BorderStroke(1.3.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.60f))
         } else {
-            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f))
+            BorderStroke(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f))
         },
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .let { m -> if (item.testTag != null) m.testTag(item.testTag) else m }
-            .clickable(onClick = onClick),
+            .let { m -> if (item.testTag != null) m.testTag(item.testTag) else m },
     ) {
         Row(
             modifier = Modifier
@@ -938,35 +949,10 @@ private fun QuickOptionRowCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(
-                shape = CircleShape,
-                color = if (item.selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                modifier = Modifier.size(22.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (item.selected) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = tr("Выбрано", "Selected"),
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                    shape = CircleShape,
-                                ),
-                        )
-                    }
-                }
-            }
+            StandardSelectionTick(
+                selected = item.selected,
+                contentDescription = if (item.selected) tr("Выбрано", "Selected") else null,
+            )
 
             Column(
                 modifier = Modifier.weight(1f),

@@ -184,17 +184,28 @@ fun HomeCustomizeSheet(
     var searchQuery by remember { mutableStateOf("") }
 
     val allEligibleTiles = remember(isRootAvailable) {
-        HomeQuickTileId.entries.filter { !it.requiresRoot || isRootAvailable }
+        HomeQuickTileId.entries.filter {
+            it != HomeQuickTileId.WEATHER_EFFECT &&
+                it != HomeQuickTileId.SOLAR_GLASS &&
+                (!it.requiresRoot || isRootAvailable)
+        }
     }
     val activeSet = remember(activeTiles) { activeTiles.toSet() }
 
-    val filteredCatalog = remember(allEligibleTiles, selectedCategory, searchQuery) {
+    val localizedTileMeta = allEligibleTiles.associateWith { tile ->
+        tile.localizedTitle().lowercase() to tile.localizedDescription().lowercase()
+    }
+    val filteredCatalog = remember(allEligibleTiles, selectedCategory, searchQuery, localizedTileMeta) {
         val q = searchQuery.trim().lowercase()
         allEligibleTiles.filter { tile ->
             val catOk = selectedCategory == QuickTileCategory.ALL || tile.category() == selectedCategory
             if (!catOk) return@filter false
             if (q.isEmpty()) return@filter true
-            tile.title.lowercase().contains(q) || tile.description.lowercase().contains(q)
+            val (locTitle, locDesc) = localizedTileMeta[tile] ?: ("" to "")
+            locTitle.contains(q) ||
+                locDesc.contains(q) ||
+                tile.title.lowercase().contains(q) ||
+                tile.description.lowercase().contains(q)
         }
     }
 
@@ -585,6 +596,7 @@ fun HomeCustomizeSheet(
             ) {
                 Text(tr("Готово", "Done"))
             }
+            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }
