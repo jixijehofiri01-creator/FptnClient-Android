@@ -89,10 +89,10 @@ class PerformanceAndStabilityStressTest {
             "yandex.ru",
             "sberbank.ru",
             "t.me",
-            "gemini.google.com",
+            "maps.google.com",
             "drive.google.com",
             "photos.google.com",
-            "openai.com",
+            "reddit.com",
             "github.com",
             "localhost",
         )
@@ -114,7 +114,7 @@ class PerformanceAndStabilityStressTest {
                 val ms = MultiServerRoutingEngine.decide(
                     domain = domain,
                     rules = rules,
-                    globalExcludedDomains = setOf("openai.com"),
+                    globalExcludedDomains = setOf("reddit.com"),
                 )
                 when (ms.targetServerId) {
                     101L -> multiGoogleCount++
@@ -124,9 +124,8 @@ class PerformanceAndStabilityStressTest {
         }
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
 
-        // 20,000 combined evaluations must be deterministic and comfortably under 1500ms even on slow CI VMs
         assertEquals(6_000, directCount) // gosuslugi.ru, yandex.ru, sberbank.ru * 2000
-        assertEquals(2_000, multiGoogleCount) // gemini.google.com * 2000
+        assertEquals(2_000, multiGoogleCount) // maps.google.com * 2000
         assertEquals(2_000, multiDriveCount) // drive.google.com * 2000 (more specific than google.com)
         assertTrue("Routing stress test took too long: ${elapsedMs}ms", elapsedMs < 2_500L)
     }
@@ -136,7 +135,7 @@ class PerformanceAndStabilityStressTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val engine = HapticEngine(context, isEnabled = true)
 
-        // App in background: MUST refuse all vibrations ("тише воды, ниже травы")
+        // Suppresses haptic feedback while the app is in the background.
         AppForegroundTracker.setForeground(false)
         assertFalse("Haptics must be blocked in background", engine.canVibrateNow())
 

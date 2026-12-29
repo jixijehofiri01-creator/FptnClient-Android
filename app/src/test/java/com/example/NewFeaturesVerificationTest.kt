@@ -630,8 +630,8 @@ class NewFeaturesVerificationTest {
         assertEquals(com.example.domain.model.GlassMaterialStyle.CLEAR_LENS, defaults.glassMaterialStyle)
         assertFalse(defaults.glassTiltSpecular)
         assertEquals(com.example.domain.model.GlowBarMode.OFF, defaults.glowBarMode)
-        assertEquals(0.40f, defaults.glowBarIntensity, 0.001f)
-        assertFalse(defaults.glowBarReactToVpn)
+        assertEquals(0.26f, defaults.glowBarIntensity, 0.001f)
+        assertTrue(defaults.glowBarReactToVpn)
         assertFalse(defaults.glowBarRootSystemHook)
 
         // Legacy preference migration compatibility
@@ -681,6 +681,39 @@ class NewFeaturesVerificationTest {
         assertEquals(setOf("hint_home", "hint_bypass"), decoded.dismissedHintIds)
         assertTrue(decoded.hasSeenWelcomeShowcase)
         assertEquals(42, decoded.easterEggBestScore)
+    }
+
+    @Test
+    fun flagGlowPalette_adaptsToConnectedCountryFlagsAndHarmonizesWithSurface() {
+        val darkSurface = androidx.compose.ui.graphics.Color(0xFF121318)
+        val lightSurface = androidx.compose.ui.graphics.Color(0xFFF6F7FB)
+
+        val de = com.example.core.ui.effects.resolveFlagGlowPalette(
+            countryCode = "DE",
+            surfaceColor = darkSurface,
+        )
+        val ua = com.example.core.ui.effects.resolveFlagGlowPalette(
+            countryCode = "UA",
+            surfaceColor = darkSurface,
+        )
+        val jp = com.example.core.ui.effects.resolveFlagGlowPalette(
+            countryCode = "JP",
+            surfaceColor = darkSurface,
+        )
+        val unknown = com.example.core.ui.effects.resolveFlagGlowPalette(
+            countryCode = "ZZ",
+            surfaceColor = darkSurface,
+        )
+        val deLight = com.example.core.ui.effects.resolveFlagGlowPalette(
+            countryCode = "DE",
+            surfaceColor = lightSurface,
+        )
+
+        assertNotEquals("Germany and Ukraine flag palettes must differ", de, ua)
+        assertNotEquals("Japan and Germany flag palettes must differ", jp, de)
+        assertNotEquals("Known flag palette must differ from generic fallback", de, unknown)
+        assertNotEquals("Dark and light surface harmonization must adjust colors", de, deLight)
+        assertTrue("Harmonized palette colors must remain opaque", de.a.alpha == 1f && ua.c.alpha == 1f)
     }
 
     @Test
@@ -741,6 +774,190 @@ class NewFeaturesVerificationTest {
         val weak2g = VpnSettings.DEFAULT_NETWORK_PRESETS.first { it.id == VpnSettings.PRESET_ULTRA_SLOW_2G_ID }
         assertNull("Built-in 2G preset must not force autoFailoverServer", weak2g.autoFailoverServer)
     }
+
+    @Test
+    fun tlsSniInspector_handlesNon443PortsFragmentedClientHelloAndFastRejectsAppData() {
+        fun buildTlsClientHelloRecord(sniHost: String): ByteArray {
+            val hostBytes = sniHost.toByteArray(Charsets.US_ASCII)
+            val sniListLen = 1 + 2 + hostBytes.size
+            val sniExtLen = 2 + sniListLen
+            // Add a dummy 64-byte extension before SNI so we can test mid-extensions splitting cleanly
+            val dummyExtDataLen = 64
+            val totalExtLen = (4 + dummyExtDataLen) + (4 + sniExtLen)
+            val bodyLen = 2 + 32 + 1 + 2 + 2 + 1 + 1 + 2 + totalExtLen
+            val handshakeLen = 4 + bodyLen
+            val record = ByteArray(5 + handshakeLen)
+            var p = 0
+            // TLS Record header: Handshake (0x16), TLS 1.0 (0x03 0x01), length
+            record[p++] = 0x16
+            record[p++] = 0x03
+            record[p++] = 0x01
+            record[p++] = ((handshakeLen ushr 8) and 0xFF).toByte()
+            record[p++] = (handshakeLen and 0xFF).toByte()
+            // Handshake header: ClientHello (0x01), 3-byte length
+            record[p++] = 0x01
+            record[p++] = ((bodyLen ushr 16) and 0xFF).toByte()
+            record[p++] = ((bodyLen ushr 8) and 0xFF).toByte()
+            record[p++] = (bodyLen and 0xFF).toByte()
+            // ClientVersion TLS 1.2 + 32 bytes Random
+            record[p++] = 0x03
+            record[p++] = 0x03
+            p += 32
+            // Session ID len = 0
+            record[p++] = 0x00
+            // Cipher Suites len = 2, single suite TLS_AES_128_GCM_SHA256 (0x13 0x01)
+            record[p++] = 0x00
+            record[p++] = 0x02
+            record[p++] = 0x13
+            record[p++] = 0x01
+            // Compression methods len = 1, null (0x00)
+            record[p++] = 0x01
+            record[p++] = 0x00
+            // Extensions total length
+            record[p++] = ((totalExtLen ushr 8) and 0xFF).toByte()
+            record[p++] = (totalExtLen and 0xFF).toByte()
+            // Dummy extension 0x0015 (padding)
+            record[p++] = 0x00
+            record[p++] = 0x15
+            record[p++] = ((dummyExtDataLen ushr 8) and 0xFF).toByte()
+            record[p++] = (dummyExtDataLen and 0xFF).toByte()
+            p += dummyExtDataLen
+            // server_name extension (0x0000)
+            record[p++] = 0x00
+            record[p++] = 0x00
+            record[p++] = ((sniExtLen ushr 8) and 0xFF).toByte()
+            record[p++] = (sniExtLen and 0xFF).toByte()
+            record[p++] = ((sniListLen ushr 8) and 0xFF).toByte()
+            record[p++] = (sniListLen and 0xFF).toByte()
+            record[p++] = 0x00 // host_name
+            record[p++] = ((hostBytes.size ushr 8) and 0xFF).toByte()
+            record[p++] = (hostBytes.size and 0xFF).toByte()
+            System.arraycopy(hostBytes, 0, record, p, hostBytes.size)
+            return record
+        }
+
+        fun buildIpv4TcpPacket(
+            srcPort: Int,
+            dstPort: Int,
+            seq: Long,
+            payload: ByteArray,
+            flags: Int = 0x18,
+        ): ByteArray {
+            val totalLen = 20 + 20 + payload.size
+            val pkt = ByteArray(totalLen)
+            pkt[0] = 0x45 // IPv4, IHL=5 (20B)
+            pkt[2] = ((totalLen ushr 8) and 0xFF).toByte()
+            pkt[3] = (totalLen and 0xFF).toByte()
+            pkt[9] = 6 // TCP
+            // src IP 10.0.0.2, dst IP 93.184.216.34
+            pkt[12] = 10; pkt[15] = 2
+            pkt[16] = 93; pkt[17] = 184.toByte(); pkt[18] = 216.toByte(); pkt[19] = 34
+            // TCP ports
+            pkt[20] = ((srcPort ushr 8) and 0xFF).toByte()
+            pkt[21] = (srcPort and 0xFF).toByte()
+            pkt[22] = ((dstPort ushr 8) and 0xFF).toByte()
+            pkt[23] = (dstPort and 0xFF).toByte()
+            // TCP seq
+            pkt[24] = ((seq ushr 24) and 0xFF).toByte()
+            pkt[25] = ((seq ushr 16) and 0xFF).toByte()
+            pkt[26] = ((seq ushr 8) and 0xFF).toByte()
+            pkt[27] = (seq and 0xFF).toByte()
+            // Data offset = 5 (20B)
+            pkt[32] = 0x50
+            pkt[33] = (flags and 0xFF).toByte()
+            System.arraycopy(payload, 0, pkt, 40, payload.size)
+            return pkt
+        }
+
+        val reassembler = com.example.vpn.tunnel.TlsClientHelloReassembler()
+        val fullRecord = buildTlsClientHelloRecord("custom-tls.example.org")
+
+        // 1. Non-443 port (8443) single-packet ClientHello must extract SNI cleanly
+        val non443Packet = buildIpv4TcpPacket(srcPort = 51001, dstPort = 8443, seq = 1000L, payload = fullRecord)
+        assertTrue(com.example.vpn.tunnel.TlsSniInspector.looksLikeTlsClientHelloStart(non443Packet, non443Packet.size, 20))
+        assertEquals(
+            "custom-tls.example.org",
+            com.example.vpn.tunnel.TlsSniInspector.extractSniFromIpv4TcpPacket(non443Packet, non443Packet.size),
+        )
+        assertEquals(
+            "custom-tls.example.org",
+            reassembler.inspectIpv4TcpPacket(non443Packet, non443Packet.size, nowMs = 1_000L),
+        )
+
+        // 2. Fragmented ClientHello split at 3 bytes (DPI record-header split) on non-443 port 2083
+        val seg1Early = buildIpv4TcpPacket(
+            srcPort = 51002,
+            dstPort = 2083,
+            seq = 2000L,
+            payload = fullRecord.copyOfRange(0, 3),
+        )
+        val seg2Early = buildIpv4TcpPacket(
+            srcPort = 51002,
+            dstPort = 2083,
+            seq = 2003L,
+            payload = fullRecord.copyOfRange(3, fullRecord.size),
+        )
+        assertTrue(com.example.vpn.tunnel.TlsSniInspector.looksLikeTlsClientHelloStart(seg1Early, seg1Early.size, 20))
+        assertNull(reassembler.inspectIpv4TcpPacket(seg1Early, seg1Early.size, nowMs = 2_000L))
+        assertTrue(reassembler.hasPendingFlow(seg2Early, seg2Early.size, 20))
+        assertEquals(
+            "custom-tls.example.org",
+            reassembler.inspectIpv4TcpPacket(seg2Early, seg2Early.size, nowMs = 2_010L),
+        )
+        assertFalse(reassembler.hasPendingFlow(seg2Early, seg2Early.size, 20))
+
+        // 3. Fragmented ClientHello split mid-extensions (e.g. ML-KEM/Kyber 2-segment split) on port 443
+        val splitAt = 75
+        val seg1Mid = buildIpv4TcpPacket(
+            srcPort = 51003,
+            dstPort = 443,
+            seq = 3000L,
+            payload = fullRecord.copyOfRange(0, splitAt),
+        )
+        val seg2Mid = buildIpv4TcpPacket(
+            srcPort = 51003,
+            dstPort = 443,
+            seq = 3000L + splitAt,
+            payload = fullRecord.copyOfRange(splitAt, fullRecord.size),
+        )
+        assertNull(reassembler.inspectIpv4TcpPacket(seg1Mid, seg1Mid.size, nowMs = 3_000L))
+        assertEquals(
+            "custom-tls.example.org",
+            reassembler.inspectIpv4TcpPacket(seg2Mid, seg2Mid.size, nowMs = 3_020L),
+        )
+
+        // 4. Steady-state TLS Application Data (0x17) must be rejected immediately on fast path
+        val appData = byteArrayOf(0x17, 0x03, 0x03, 0x00, 0x10) + ByteArray(16) { 0x42 }
+        val appDataPkt = buildIpv4TcpPacket(srcPort = 51004, dstPort = 443, seq = 4000L, payload = appData)
+        assertFalse(com.example.vpn.tunnel.TlsSniInspector.looksLikeTlsClientHelloStart(appDataPkt, appDataPkt.size, 20))
+        assertNull(reassembler.inspectIpv4TcpPacket(appDataPkt, appDataPkt.size, nowMs = 4_000L))
+    }
+
+    @Test
+    fun settingsSearchIndex_unlocksAllSettingsConsistentWithMainMenu() {
+        val previouslyLockedIds = setOf(
+            "bypass_method",
+            "bypass_sliding_tunnel",
+            "bypass_mtu_ipv6",
+            "dns_mode_doh",
+            "split_tunneling_apps",
+            "split_tunneling_domains",
+        )
+        val itemsById = com.example.feature.settings.SettingsSearchIndex.allItems.associateBy { it.id }
+        previouslyLockedIds.forEach { id ->
+            val item = itemsById[id]
+            assertNotNull("Expected search item $id to exist", item)
+            assertFalse(
+                "Search item $id must not be blocked while VPN is connected",
+                item!!.requiresDisconnectedVpn,
+            )
+        }
+        assertTrue(
+            "No search entry should be locked when SettingsScreen allows opening all screens during active VPN",
+            com.example.feature.settings.SettingsSearchIndex.allItems.none { it.requiresDisconnectedVpn },
+        )
+    }
 }
+
 
 

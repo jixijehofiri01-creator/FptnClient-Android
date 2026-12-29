@@ -1,15 +1,33 @@
 package com.example
 
 import com.example.data.local.TokenSecretCipher
+import com.example.data.remote.AppUpdateChecker
+import com.example.data.repository.BackupCodec
+import com.example.domain.adaway.AdAwayDomainCategory
+import com.example.domain.adaway.AdAwayDomainClassifier
+import com.example.domain.adaway.AdAwayHostsEngine
+import com.example.domain.dns.DnsEndpointParser
+import com.example.domain.model.NetworkPreset
+import com.example.domain.model.NetworkPresetCodec
+import com.example.domain.model.NetworkPresetTrigger
+import com.example.domain.model.VpnSettings
 import com.example.domain.root.SafeRootRulePlanner
+import com.example.domain.routing.CidrAggregator
+import com.example.domain.routing.CidrBlock
+import com.example.domain.routing.ProtectedRuApps
+import com.example.domain.token.FptnTokenParser
+import com.example.domain.token.TokenParseResult
 import com.example.vpn.dns.TunnelDohResolver
 import com.example.vpn.root.RootTunFdHelper
 import com.example.vpn.service.PowerLockCoordinator
 import com.example.vpn.service.PowerWakeLockHandle
+import com.example.vpn.service.VpnPresetAutoSwitchHelper
+import com.example.vpn.service.VpnTokenCache
 import com.example.vpn.tunnel.FingerprintTrustManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -205,5 +223,138 @@ class SecurityAndConcurrencyAuditTest {
         assertTrue(coordinator.releaseIfOwner(failoverConnectToken))
         assertFalse(held)
         assertEquals(1, releaseCount)
+    }
+
+    @Test
+    fun adAwayDomainClassifier_matchesLabelsWithoutFalsePositivesOnRegularWords() {
+        assertEquals(AdAwayDomainCategory.CLEAN, AdAwayDomainClassifier.classify("calendar.mail.ru"))
+        assertEquals(AdAwayDomainCategory.CLEAN, AdAwayDomainClassifier.classify("blogs.example.com"))
+        assertEquals(AdAwayDomainCategory.CLEAN, AdAwayDomainClassifier.classify("fasttrack.com"))
+        assertEquals(AdAwayDomainCategory.CLEAN, AdAwayDomainClassifier.classify("biometric.com"))
+        assertNotEquals(AdAwayDomainCategory.CLEAN, AdAwayDomainClassifier.classify("r.mail.ru"))
+        assertNotEquals(AdAwayDomainCategory.CLEAN, AdAwayDomainClassifier.classify("logs.example.com"))
+        assertNotEquals(AdAwayDomainCategory.CLEAN, AdAwayDomainClassifier.classify("track.example.com"))
+        assertNotEquals(AdAwayDomainCategory.CLEAN, AdAwayDomainClassifier.classify("metric.example.com"))
+    }
+
+    @Test
+    fun adAwayHostsEngine_rejectsWildcardReDoSAndInvalidIpv6Redirection() {
+        assertFalse(AdAwayHostsEngine.isValidAllowPattern("*a*b*c*d*e*f*g*h*i.example.com"))
+        assertTrue(AdAwayHostsEngine.isValidAllowPattern("*.analytics.example.com"))
+        assertTrue(AdAwayHostsEngine.isValidIpv6("::"))
+        assertTrue(AdAwayHostsEngine.isValidIpv6("2001:db8::1"))
+        assertFalse(AdAwayHostsEngine.isValidIpv6("::1\n127.0.0.1 evil.com"))
+        assertFalse(AdAwayHostsEngine.isValidIpv6("not-an-ipv6"))
+    }
+
+    @Test
+    fun dnsEndpointParser_acceptsBracketedIpv6AndBlocksSsrfTargets() {
+        assertTrue(DnsEndpointParser.parse("https://[2606:4700:4700::1111]/dns-query").isSuccess)
+        assertTrue(DnsEndpointParser.parse("https://dns.quad9.net/dns-query").isSuccess)
+        assertTrue(DnsEndpointParser.parse("https://127.0.0.1/dns-query").isFailure)
+        assertTrue(DnsEndpointParser.parse("https://192.168.1.1/dns-query").isFailure)
+        assertTrue(DnsEndpointParser.parse("https://169.254.169.254/latest/meta-data").isFailure)
+        assertTrue(DnsEndpointParser.parse("https://user:pass@dns.quad9.net/dns-query").isFailure)
+        assertTrue(DnsEndpointParser.parse("https://[::1]/dns-query").isFailure)
+    }
+
+    @Test
+    fun fptnTokenParser_rejectsOversizedInputPayload() {
+        val hugePayload = "fptn:" + "A".repeat(600 * 1024)
+        val result = FptnTokenParser.parse(hugePayload)
+        assertTrue("Oversized token payload must return Failure", result is TokenParseResult.Failure)
+    }
+
+    @Test
+    fun cidrAggregator_compactForKernelRoutes_preservesBlockCoveringInteriorPriorityCidr() {
+        val cidrs = (1..25).map { i -> CidrBlock.parse("10.$i.0.0/16") } +
+            listOf(CidrBlock.parse("192.0.2.0/24"))
+        // Priority /28 sits strictly inside 192.0.2.0/24 (not at startIp, not equal to /24)
+        val interiorPriority = listOf(CidrBlock.parse("192.0.2.128/28"))
+        val compacted = CidrAggregator.compactForKernelRoutes(
+            cidrs = cidrs,
+            excludedProtected = emptyList(),
+            maxRoutes = 16,
+            priorityCidrs = interiorPriority,
+        )
+        assertTrue(
+            "Block containing interior priority CIDR must survive route compaction",
+            compacted.any { it.contains(CidrBlock.parse("192.0.2.128/28").startIp) },
+        )
+    }
+
+    @Test
+    fun protectedRuApps_telegramPrefixDoesNotExemptArbitraryPackagesContainingTelegramSubstring() {
+        assertFalse(ProtectedRuApps.isProtected("org.telegram.messenger"))
+        assertTrue(ProtectedRuApps.isProtected("ru.sberbankmobile"))
+        assertTrue(ProtectedRuApps.isProtected("ru.sberbank.nottelegramhelper"))
+    }
+
+    @Test
+    fun appUpdateChecker_isTrustedGithubReleaseUrl_acceptsGithubAndRejectsUntrustedHosts() {
+        assertTrue(AppUpdateChecker.isTrustedGithubReleaseUrl("https://github.com/jixijehofiri01-creator/FptnClient-Android/releases/latest"))
+        assertTrue(AppUpdateChecker.isTrustedGithubReleaseUrl("https://objects.githubusercontent.com/some-release.apk"))
+        assertFalse(AppUpdateChecker.isTrustedGithubReleaseUrl("https://evil-github.com/malware.apk"))
+        assertFalse(AppUpdateChecker.isTrustedGithubReleaseUrl("http://github.com/insecure.apk"))
+    }
+
+    @Test
+    fun vpnPresetAutoSwitchHelper_respectsAllowMatchWhenActiveMismatchesFalse() {
+        val defaults = VpnSettings.DEFAULT_NETWORK_PRESETS
+        val wifiPreset = defaults.first { it.trigger == NetworkPresetTrigger.WIFI }
+        val settings = VpnSettings(
+            autoSwitchPresetsByNetwork = true,
+            networkPresets = defaults,
+            activePresetId = wifiPreset.id,
+        )
+        val result = VpnPresetAutoSwitchHelper.evaluateAutoSwitch(
+            currentSettings = settings,
+            previousTransport = NetworkPresetTrigger.MOBILE,
+            confirmedTransport = NetworkPresetTrigger.MOBILE,
+            allowMatchWhenActiveMismatches = false,
+        )
+        assertFalse("Must not auto-switch when transport did not change and allowMatchWhenActiveMismatches=false", result.applied)
+    }
+
+    @Test
+    fun vpnTokenCache_doesNotLeakDnsAcrossDifferentServers() {
+        val cache = VpnTokenCache(ttlMs = 60_000L, officialTunIpv4 = "10.10.0.1")
+        cache.put(
+            token = "tok-1",
+            serverId = 1L,
+            sni = "sni.example.com",
+            strategy = "SNI",
+            dnsIpv4 = "10.10.0.53",
+            dnsIpv6 = "fd00::53",
+        )
+        cache.put(
+            token = "tok-2",
+            serverId = 2L,
+            sni = "sni.example.com",
+            strategy = "SNI",
+            dnsIpv4 = null,
+            dnsIpv6 = null,
+        )
+        val res = cache.getReusableLoginResult(
+            serverId = 2L,
+            sni = "sni.example.com",
+            strategy = "SNI",
+            fallbackDnsIpv4 = "1.1.1.1",
+            needsServerDns = true,
+        )
+        assertNull("Server 2 must not inherit DNS cached for server 1", res)
+    }
+
+    @Test
+    fun vpnSettings_applyPreset_honorsExplicitAutoFailoverServerFlag() {
+        val settings = VpnSettings(autoFailoverServer = true)
+        val preset = NetworkPreset(
+            id = "custom_no_failover",
+            name = "No Failover",
+            trigger = NetworkPresetTrigger.MANUAL,
+            autoFailoverServer = false,
+        )
+        val applied = settings.applyPreset(preset, respectManualOverrides = true)
+        assertFalse("Explicit preset.autoFailoverServer=false must be honored", applied.autoFailoverServer)
     }
 }

@@ -571,8 +571,9 @@ class FptnDomainUnitTest {
             homeQuickTiles = customTiles,
         )
 
-        val encoded = BackupCodec.encode(profiles, settings)
-        val decoded = BackupCodec.decode(encoded).getOrThrow()
+        val encoded = BackupCodec.encodeEncrypted(profiles, settings, passphrase = "UnitTestSecret!")
+        assertFalse("Encrypted backup must not contain plaintext token", encoded.contains("fptnb:"))
+        val decoded = BackupCodec.decode(encoded, passphrase = "UnitTestSecret!").getOrThrow()
 
         assertEquals(2, decoded.profiles.size)
         assertEquals("Официальный FPTN", decoded.profiles[0].name)
@@ -638,8 +639,8 @@ class FptnDomainUnitTest {
     fun `dns mode is strictly mutually exclusive and default smart dns catalog has 17 categorized servers`() {
         val defaults = VpnSettings.DEFAULT_DNS_ENTRIES
         assertTrue("Expected >= 17 built-in Smart DNS entries, got ${defaults.size}", defaults.size >= 17)
-        assertTrue(defaults.any { it.category == DnsCategory.INTERNATIONAL_AI && it.urlOrHost.contains("magicinfo.art") })
-        assertTrue(defaults.any { it.category == DnsCategory.RU_ZONE_AI })
+        assertTrue(defaults.any { it.category == DnsCategory.INTERNATIONAL && it.urlOrHost.contains("magicinfo.art") })
+        assertTrue(defaults.any { it.category == DnsCategory.RU_ZONE })
         assertTrue(defaults.any { it.category == DnsCategory.PUBLIC_RESERVE })
 
         val s0 = VpnSettings()
@@ -740,7 +741,7 @@ class FptnDomainUnitTest {
         val settings = VpnSettings(
             bypassRegion = BypassRegion.CHINA,
             customDirectDomains = setOf("local.org"),
-            customVpnDomains = setOf("chatgpt.com"),
+            customVpnDomains = setOf("youtube.com"),
             unlockProtectedRuWithRoot = true,
         ).withDnsMode(DnsMode.ADBLOCK_DNS)
 
@@ -751,7 +752,7 @@ class FptnDomainUnitTest {
         assertEquals(DnsMode.ADBLOCK_DNS, fullDecoded.settings.dnsMode)
         assertEquals(BypassRegion.CHINA, fullDecoded.settings.bypassRegion)
         assertEquals(setOf("local.org"), fullDecoded.settings.customDirectDomains)
-        assertEquals(setOf("chatgpt.com"), fullDecoded.settings.customVpnDomains)
+        assertEquals(setOf("youtube.com"), fullDecoded.settings.customVpnDomains)
         assertFalse(fullDecoded.settings.unlockProtectedRuWithRoot)
 
         // Official-compatible export & auto-detect import
@@ -1675,29 +1676,41 @@ class FptnDomainUnitTest {
     }
 
     @Test
-    fun `v26 selinux policy rules replace self target with concrete app context to eliminate magiskpolicy errors`() {
+    fun `v26 selinux policy rules are least privilege without tun_device or untrusted_app connectto`() {
         val rules = com.example.vpn.root.RootStealthTunOpener.buildSelinuxPolicyRules(
             appSelinuxType = "untrusted_app",
             suSelinuxType = "magisk",
         )
-        assertTrue("Expected live SELinux rules to be non-empty", rules.size >= 6)
+        assertEquals("Expected minimal 3-rule SCM_RIGHTS FD handoff policy", 3, rules.size)
         for (rule in rules) {
             assertFalse(
-                "SELinux live rule must NEVER use 'self' target (causes magiskpolicy 'target type self does not exist'): $rule",
+                "SELinux live rule must NEVER use 'self' target: $rule",
                 Regex("""\bself\b""").containsMatchIn(rule),
             )
-            assertTrue(
-                "SELinux live rule should reference app or su domain: $rule",
-                rule.contains("untrusted_app") || rule.contains("magisk"),
+            assertFalse(
+                "SELinux live rule must NEVER grant tun_device chr_file access to untrusted_app: $rule",
+                rule.contains("tun_device"),
+            )
+            assertFalse(
+                "SELinux live rule must NEVER grant untrusted_app -> su unix_stream_socket connectto: $rule",
+                rule.startsWith("allow untrusted_app magisk unix_stream_socket"),
+            )
+            assertFalse(
+                "SELinux live rule must NEVER grant untrusted_app tun_socket create/relabel: $rule",
+                rule.contains("create") || rule.contains("relabel"),
             )
         }
         assertTrue(
-            "Must allow untrusted_app -> untrusted_app tun_socket create/attach_queue",
-            rules.any { it.contains("allow untrusted_app untrusted_app tun_socket") && it.contains("attach_queue") },
+            "Must allow su -> app unix_stream_socket connectto for SCM_RIGHTS handoff",
+            rules.any { it.startsWith("allow magisk untrusted_app unix_stream_socket") },
         )
         assertTrue(
-            "Must allow untrusted_app -> magisk tun_socket relabelfrom/relabelto",
-            rules.any { it.contains("allow untrusted_app magisk tun_socket") && it.contains("relabelto") },
+            "Must allow app -> su fd use for received FD",
+            rules.any { it == "allow untrusted_app magisk fd use" },
+        )
+        assertTrue(
+            "Must allow app -> su tun_socket read/write/getattr only",
+            rules.any { it == "allow untrusted_app magisk tun_socket { read write getattr }" },
         )
     }
 
@@ -2341,7 +2354,7 @@ class FptnDomainUnitTest {
         assertTrue(cmds.any { it.contains("net.ipv4.ip_forward=1") })
         assertTrue(cmds.any { it.contains("-N vpnhotspot_fwd") })
         assertTrue(cmds.any { it.contains("-N vpnhotspot_masquerade") })
-        assertTrue(cmds.any { it.contains("-A vpnhotspot_ttl -j TTL --ttl-set 64") })
+        assertTrue(cmds.any { it.contains("-A vpnhotspot_ttl -o ") && it.contains("-j TTL --ttl-set 64") })
         assertTrue(cmds.any { it.contains("ip rule add iif ap0 lookup 198 pref 17900") })
         assertTrue(cmds.any { it.contains("ip rule add iif rndis0 lookup 198 pref 17900") })
         assertTrue(cmds.any { it.contains("-j REJECT --reject-with icmp-net-prohibited") })

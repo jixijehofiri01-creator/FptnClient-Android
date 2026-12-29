@@ -26,8 +26,8 @@ class MultiServerRoutingEngineTest {
         )
 
         val dRoot = MultiServerRoutingEngine.decide(domain = "google.com", rules = listOf(rule))
-        val dSub = MultiServerRoutingEngine.decide(domain = "gemini.google.com", rules = listOf(rule))
-        val dDeepSub = MultiServerRoutingEngine.decide(domain = "a.b.gemini.google.com", rules = listOf(rule))
+        val dSub = MultiServerRoutingEngine.decide(domain = "maps.google.com", rules = listOf(rule))
+        val dDeepSub = MultiServerRoutingEngine.decide(domain = "a.b.maps.google.com", rules = listOf(rule))
         val dGmail = MultiServerRoutingEngine.decide(domain = "mail.gmail.com", rules = listOf(rule))
         val dYoutube = MultiServerRoutingEngine.decide(domain = "www.youtube.com", rules = listOf(rule))
         val dUnrelated = MultiServerRoutingEngine.decide(domain = "example.org", rules = listOf(rule))
@@ -46,11 +46,11 @@ class MultiServerRoutingEngineTest {
 
     @Test
     fun genericNonGoogleEcosystemsAndArbitraryDomainsWork() {
-        val openaiRule = ServerRoutingRule(
-            id = "r_openai",
+        val githubRule = ServerRoutingRule(
+            id = "r_github",
             targetServerId = 30L,
             includeRelatedDomains = true,
-            domains = setOf("openai.com"),
+            domains = setOf("github.com"),
         )
         val discordRule = ServerRoutingRule(
             id = "r_discord",
@@ -64,10 +64,10 @@ class MultiServerRoutingEngineTest {
             includeRelatedDomains = true,
             domains = setOf("mycustomsite.io"),
         )
-        val rules = listOf(openaiRule, discordRule, customRule)
+        val rules = listOf(githubRule, discordRule, customRule)
 
-        assertEquals(30L, MultiServerRoutingEngine.decide(domain = "chatgpt.com", rules = rules).targetServerId)
-        assertEquals(30L, MultiServerRoutingEngine.decide(domain = "cdn.oaistatic.com", rules = rules).targetServerId)
+        assertEquals(30L, MultiServerRoutingEngine.decide(domain = "githubusercontent.com", rules = rules).targetServerId)
+        assertEquals(30L, MultiServerRoutingEngine.decide(domain = "cdn.githubassets.com", rules = rules).targetServerId)
         assertEquals(40L, MultiServerRoutingEngine.decide(domain = "discord.gg", rules = rules).targetServerId)
         assertEquals(50L, MultiServerRoutingEngine.decide(domain = "api.v2.mycustomsite.io", rules = rules).targetServerId)
         assertNull(MultiServerRoutingEngine.decide(domain = "othercustomsite.io", rules = rules).targetServerId)
@@ -75,25 +75,25 @@ class MultiServerRoutingEngineTest {
 
     @Test
     fun specificSubdomainStrictlyScopesToOwnBranchOnly() {
-        val geminiOnly = ServerRoutingRule(
-            id = "r_gemini",
+        val mapsOnly = ServerRoutingRule(
+            id = "r_maps",
             targetServerId = 25L,
             includeRelatedDomains = true,
-            domains = setOf("gemini.google.com"),
+            domains = setOf("maps.google.com"),
         )
 
-        val dExact = MultiServerRoutingEngine.decide(domain = "gemini.google.com", rules = listOf(geminiOnly))
-        val dChild = MultiServerRoutingEngine.decide(domain = "api.gemini.google.com", rules = listOf(geminiOnly))
-        val dDrive = MultiServerRoutingEngine.decide(domain = "drive.google.com", rules = listOf(geminiOnly))
-        val dRoot = MultiServerRoutingEngine.decide(domain = "google.com", rules = listOf(geminiOnly))
-        val dGmail = MultiServerRoutingEngine.decide(domain = "gmail.com", rules = listOf(geminiOnly))
+        val dExact = MultiServerRoutingEngine.decide(domain = "maps.google.com", rules = listOf(mapsOnly))
+        val dChild = MultiServerRoutingEngine.decide(domain = "api.maps.google.com", rules = listOf(mapsOnly))
+        val dDrive = MultiServerRoutingEngine.decide(domain = "drive.google.com", rules = listOf(mapsOnly))
+        val dRoot = MultiServerRoutingEngine.decide(domain = "google.com", rules = listOf(mapsOnly))
+        val dGmail = MultiServerRoutingEngine.decide(domain = "gmail.com", rules = listOf(mapsOnly))
 
         assertEquals(25L, dExact.targetServerId)
         assertEquals(25L, dChild.targetServerId)
         assertNull(dDrive.targetServerId)
         assertNull(dRoot.targetServerId)
         assertNull(dGmail.targetServerId)
-        assertFalse(DomainEcosystemRegistry.isApexDomain("gemini.google.com"))
+        assertFalse(DomainEcosystemRegistry.isApexDomain("maps.google.com"))
         assertTrue(DomainEcosystemRegistry.isApexDomain("example.co.uk"))
     }
 
@@ -108,12 +108,12 @@ class MultiServerRoutingEngineTest {
             excludedDomains = setOf("drive.google.com", "photos.google.com"),
         )
 
-        val dGemini = MultiServerRoutingEngine.decide(domain = "gemini.google.com", rules = listOf(rule))
+        val dMaps = MultiServerRoutingEngine.decide(domain = "maps.google.com", rules = listOf(rule))
         val dDrive = MultiServerRoutingEngine.decide(domain = "drive.google.com", rules = listOf(rule))
         val dDriveSub = MultiServerRoutingEngine.decide(domain = "clients6.drive.google.com", rules = listOf(rule))
         val dPhotos = MultiServerRoutingEngine.decide(domain = "photos.google.com", rules = listOf(rule))
 
-        assertEquals(20L, dGemini.targetServerId)
+        assertEquals(20L, dMaps.targetServerId)
         assertNull(dDrive.targetServerId)
         assertEquals(MultiServerDecisionReason.RULE_EXCLUDED_TO_MAIN, dDrive.reason)
         assertNull(dDriveSub.targetServerId)
@@ -136,7 +136,7 @@ class MultiServerRoutingEngineTest {
         )
         val rules = listOf(googleToServerB, driveToServerC)
 
-        assertEquals(20L, MultiServerRoutingEngine.decide(domain = "gemini.google.com", rules = rules).targetServerId)
+        assertEquals(20L, MultiServerRoutingEngine.decide(domain = "maps.google.com", rules = rules).targetServerId)
         assertEquals(20L, MultiServerRoutingEngine.decide(domain = "gmail.com", rules = rules).targetServerId)
         assertEquals(30L, MultiServerRoutingEngine.decide(domain = "drive.google.com", rules = rules).targetServerId)
         assertEquals(30L, MultiServerRoutingEngine.decide(domain = "upload.drive.google.com", rules = rules).targetServerId)
@@ -202,14 +202,14 @@ class MultiServerRoutingEngineTest {
         val original = listOf(
             ServerRoutingRule(
                 id = "r1",
-                name = "AI Services",
+                name = "Work Services",
                 targetServerId = 101L,
                 targetServerLabel = "USA-1",
                 enabled = true,
                 includeRelatedDomains = true,
-                domains = setOf("openai.com", "gemini.google.com"),
+                domains = setOf("github.com", "maps.google.com"),
                 excludedDomains = setOf("drive.google.com"),
-                appPackages = setOf("com.openai.chatgpt"),
+                appPackages = setOf("com.github.android"),
                 excludedAppPackages = setOf("com.android.chrome"),
             ),
         )
