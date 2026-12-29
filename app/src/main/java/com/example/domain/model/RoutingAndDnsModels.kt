@@ -16,7 +16,7 @@ enum class DnsMode(
     SMART_DNS_DOH(
         title = "Smart DNS (DoH)",
         shortTitle = "Smart DNS",
-        subtitle = "Доступ к ИИ-сервисам через DoH внутри туннеля",
+        subtitle = "Внешние DoH-резолверы внутри туннеля",
     ),
     ADBLOCK_DNS(
         title = "AdGuard DoH (блокировка рекламы)",
@@ -34,11 +34,11 @@ enum class DnsCategory(
     val title: String,
     val description: String,
 ) {
-    INTERNATIONAL_AI(
+    INTERNATIONAL(
         title = "Международные домены",
-        description = "Резолверы вне зоны .ru для ИИ-сервисов",
+        description = "Международные DoH-резолверы вне зоны .ru",
     ),
-    RU_ZONE_AI(
+    RU_ZONE(
         title = "Доменная зона .ru",
         description = "Серверы в зоне .ru с низким откликом из РФ",
     ),

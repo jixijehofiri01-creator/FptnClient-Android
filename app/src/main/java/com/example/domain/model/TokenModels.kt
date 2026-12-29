@@ -42,6 +42,14 @@ data class FptnServer(
     val cleanName: String
         get() = resolvedLabel.cleanName
 
+    /** Unicode flag emoji derived from country code even when server name lacks one (fallback 🌐). */
+    val flagEmoji: String
+        get() = countryCode?.let { CountryFlagResolver.flagCodeToEmoji(it) } ?: "\uD83C\uDF10"
+
+    /** Clean factual label for notifications ("🇺🇸 USA", "🇩🇪 Germany") without app/feature prefix clutter. */
+    val notificationTitle: String
+        get() = "$flagEmoji $cleanName"
+
     val cleanDisplayTitle: String
         get() = if (profileName.isNotBlank()) "[$profileName] $cleanName" else cleanName
 

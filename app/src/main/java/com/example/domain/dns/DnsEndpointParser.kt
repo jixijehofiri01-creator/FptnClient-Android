@@ -4,8 +4,12 @@ import com.example.domain.model.DnsCategory
 import com.example.domain.model.SavedDnsEntry
 import com.example.domain.model.VpnSettings
 import com.example.domain.routing.CidrBlock
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
 
 enum class DnsEndpointType {
     IPV4,
@@ -51,17 +55,29 @@ object DnsEndpointParser {
             )
         }
 
-        // Case 2: Full HTTPS DoH URL (e.g. https://magicinfo.art/dns-query or https://dns.comss.one/dns-query)
+        // Case 2: Full HTTPS DoH URL (supports domains and bracketed IPv6 literals; rejects userinfo & private/SSRF hosts)
         if (trimmed.startsWith("https://", ignoreCase = true)) {
-            val withoutScheme = trimmed.substringAfter("://")
-            val hostPart = withoutScheme.substringBefore("/").substringBefore(":").trim().lowercase()
-            if (hostPart.isEmpty() || !hostPart.contains('.')) {
+            val httpUrl = trimmed.toHttpUrlOrNull()
+                ?: return Result.failure(IllegalArgumentException("Некорректная DoH-ссылка: $trimmed"))
+            if (httpUrl.scheme != "https") {
+                return Result.failure(IllegalArgumentException("DoH требует протокол HTTPS: $trimmed"))
+            }
+            if (httpUrl.username.isNotEmpty() || httpUrl.password.isNotEmpty()) {
+                return Result.failure(IllegalArgumentException("Учётные данные в DoH-ссылке не допускаются."))
+            }
+            val hostPart = httpUrl.host.trim().lowercase()
+            val isIpv6Host = hostPart.contains(':')
+            if (hostPart.isEmpty() || (!isIpv6Host && !hostPart.contains('.'))) {
                 return Result.failure(IllegalArgumentException("Некорректная DoH-ссылка: $trimmed"))
             }
-            val normalizedUrl = if (withoutScheme.contains('/')) {
-                trimmed
+            if (isDisallowedDohHost(hostPart)) {
+                return Result.failure(IllegalArgumentException("Локальные и приватные адреса не допускаются для DoH: $hostPart"))
+            }
+            val hasExplicitPath = trimmed.substringAfter("://").contains('/')
+            val normalizedUrl = if (hasExplicitPath) {
+                httpUrl.toString()
             } else {
-                "https://$hostPart/dns-query"
+                httpUrl.newBuilder().encodedPath("/dns-query").build().toString()
             }
             val presetFallback = defaultEntries.firstOrNull {
                 it.urlOrHost.equals(normalizedUrl, ignoreCase = true) ||
@@ -89,7 +105,7 @@ object DnsEndpointParser {
             .trim()
             .lowercase()
 
-        if (cleanedHost.isEmpty() || !cleanedHost.contains('.') || cleanedHost.contains(' ')) {
+        if (cleanedHost.isEmpty() || !cleanedHost.contains('.') || cleanedHost.contains(' ') || cleanedHost.contains('@') || isDisallowedDohHost(cleanedHost)) {
             return Result.failure(
                 IllegalArgumentException("Укажите IPv4 (8.8.8.8), домен (dns.google) или DoH-ссылку (https://magicinfo.art/dns-query)."),
             )
@@ -109,6 +125,39 @@ object DnsEndpointParser {
                 ipv4Fallback = presetFallback,
             ),
         )
+    }
+
+    private fun isDisallowedDohHost(host: String): Boolean {
+        if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) {
+            return true
+        }
+        val ipv4Long = CidrBlock.parseIpv4(host)
+        if (ipv4Long != null) {
+            val a = ((ipv4Long ushr 24) and 0xFFL).toInt()
+            val b = ((ipv4Long ushr 16) and 0xFFL).toInt()
+            return a == 0 ||
+                a == 10 ||
+                a == 127 ||
+                (a == 169 && b == 254) ||
+                (a == 172 && b in 16..31) ||
+                (a == 192 && b == 168) ||
+                (a == 100 && b in 64..127) ||
+                a >= 224
+        }
+        if (host.contains(':')) {
+            val addr = runCatching { InetAddress.getByName(host) }.getOrNull() ?: return true
+            if (addr is Inet6Address) {
+                if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isSiteLocalAddress || addr.isMulticastAddress) {
+                    return true
+                }
+                val firstByte = addr.address[0].toInt() and 0xFF
+                if ((firstByte and 0xFE) == 0xFC) return true // fc00::/7 ULA
+            }
+            if (addr is Inet4Address) {
+                return addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress || addr.isSiteLocalAddress
+            }
+        }
+        return false
     }
 
     fun encodeEntries(entries: List<SavedDnsEntry>): String {
@@ -181,8 +230,8 @@ object DnsEndpointParser {
         return when {
             lower.contains("cloudflare") || lower.contains("dns.google") || lower.contains("adguard") ->
                 DnsCategory.PUBLIC_RESERVE
-            lower.contains(".ru/") || lower.endsWith(".ru") -> DnsCategory.RU_ZONE_AI
-            else -> DnsCategory.INTERNATIONAL_AI
+            lower.contains(".ru/") || lower.endsWith(".ru") -> DnsCategory.RU_ZONE
+            else -> DnsCategory.INTERNATIONAL
         }
     }
 }

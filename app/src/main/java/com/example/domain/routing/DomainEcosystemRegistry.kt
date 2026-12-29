@@ -9,16 +9,14 @@ data class ExpandedDomainPreview(
 )
 
 /**
- * Generic domain normalization, apex-vs-subdomain classifier, and global platform ecosystem graph.
+ * Domain normalization, apex-vs-subdomain classifier, and platform ecosystem graph.
  *
  * Rules:
- * - ANY domain `example.org` always matches `example.org` AND all subdomains `*.example.org`.
- * - When the user enters an apex/root domain (e.g., `google.com`, `openai.com`, `discord.com`,
- *   `meta.com`, `apple.com`, `netflix.com`, etc.) with ecosystem expansion enabled, related sibling
- *   and CDN domains of that platform are automatically included.
- * - When the user enters a specific subdomain (e.g., `gemini.google.com`, `drive.google.com`,
- *   `api.example.com`), it is STRICTLY scoped to that subdomain and its children (`*.gemini.google.com`)
- *   without pulling in sibling services.
+ * - Any domain `example.org` matches `example.org` and all subdomains `*.example.org`.
+ * - Entering an apex domain (e.g., `google.com`, `github.com`, `discord.com`, `meta.com`) with
+ *   ecosystem expansion enabled includes related sibling and CDN domains for that platform.
+ * - Entering a specific subdomain (e.g., `maps.google.com`, `drive.google.com`, `api.example.com`)
+ *   stays scoped to that subdomain and its children (`*.maps.google.com`).
  */
 object DomainEcosystemRegistry {
 
@@ -62,8 +60,8 @@ object DomainEcosystemRegistry {
             "withgoogle.com", "youtube.com", "youtu.be", "ytimg.com", "googlevideo.com",
             "android.com", "g.co", "goo.gl", "googleblog.com", "chromium.org",
             "firebaseio.com", "firebaseapp.com", "web.app", "recaptcha.net",
-            "blogger.com", "blogspot.com", "deepmind.com", "kaggle.com", "waze.com",
-            "googlesource.com", "google.dev", "google.ai", "abc.xyz",
+            "blogger.com", "blogspot.com", "kaggle.com", "waze.com",
+            "googlesource.com", "google.dev", "abc.xyz",
             "googleadservices.com", "googlesyndication.com", "google-analytics.com",
         ),
         "youtube.com" to setOf(
@@ -72,30 +70,6 @@ object DomainEcosystemRegistry {
         ),
         "gmail.com" to setOf(
             "mail.google.com", "googlemail.com", "gstatic.com", "googleusercontent.com",
-        ),
-        "openai.com" to setOf(
-            "chatgpt.com", "oaistatic.com", "oaiusercontent.com", "sora.com", "ai.com",
-        ),
-        "chatgpt.com" to setOf(
-            "openai.com", "oaistatic.com", "oaiusercontent.com", "sora.com",
-        ),
-        "anthropic.com" to setOf(
-            "claude.ai", "claude.com", "clau.de",
-        ),
-        "claude.ai" to setOf(
-            "anthropic.com", "claude.com", "clau.de",
-        ),
-        "perplexity.ai" to setOf(
-            "pplx.ai", "perplexity.com",
-        ),
-        "deepseek.com" to setOf(
-            "deepseek.ai",
-        ),
-        "midjourney.com" to setOf(
-            "mj.run",
-        ),
-        "huggingface.co" to setOf(
-            "hf.co", "hf.space", "huggingface.com",
         ),
         "discord.com" to setOf(
             "discord.gg", "discordapp.com", "discordapp.net", "discord.media",
@@ -117,7 +91,7 @@ object DomainEcosystemRegistry {
             "whatsapp.net", "wa.me",
         ),
         "x.com" to setOf(
-            "twitter.com", "twimg.com", "t.co", "x.ai", "grok.com",
+            "twitter.com", "twimg.com", "t.co",
         ),
         "twitter.com" to setOf(
             "x.com", "twimg.com", "t.co",
@@ -127,7 +101,7 @@ object DomainEcosystemRegistry {
             "bing.com", "skype.com", "xbox.com", "xboxlive.com", "onedrive.com",
             "1drv.ms", "sharepoint.com", "azure.com", "visualstudio.com",
             "windows.com", "windowsupdate.com", "msftconnecttest.com", "aka.ms",
-            "github.com", "linkedin.com", "copilot.microsoft.com",
+            "github.com", "linkedin.com",
         ),
         "github.com" to setOf(
             "githubusercontent.com", "githubassets.com", "github.io",
@@ -246,8 +220,8 @@ object DomainEcosystemRegistry {
     )
 
     /**
-     * Dedicated service-level aliases used for precise service exclusions or specific subdomain targeting
-     * (e.g. excluding `drive.google.com` also excludes Drive's dedicated API host, without affecting Gemini).
+     * Service-level aliases used for precise exclusions or specific subdomain targeting
+     * (e.g. excluding `drive.google.com` also excludes Drive's dedicated API host without affecting other services).
      */
     private val serviceSpecificAliases: Map<String, Set<String>> = mapOf(
         "drive.google.com" to setOf(
@@ -263,14 +237,7 @@ object DomainEcosystemRegistry {
         ),
         "mail.google.com" to setOf("gmail.com", "googlemail.com"),
         "gmail.com" to setOf("mail.google.com", "googlemail.com"),
-        "gemini.google.com" to setOf(
-            "aistudio.google.com",
-            "generativelanguage.googleapis.com",
-            "alkalimakersuite-pa.clients6.google.com",
-        ),
         "youtube.com" to setOf("youtu.be", "ytimg.com", "googlevideo.com", "yt.be"),
-        "chatgpt.com" to setOf("oaistatic.com", "oaiusercontent.com"),
-        "claude.ai" to setOf("claude.com"),
     )
 
     /**
@@ -299,7 +266,7 @@ object DomainEcosystemRegistry {
 
     /**
      * Returns true when [normalizedDomain] is an apex/root domain (e.g. `google.com`, `bbc.co.uk`,
-     * `example.org`) and false when it is a specific subdomain (e.g. `gemini.google.com`,
+     * `example.org`) and false when it is a specific subdomain (e.g. `maps.google.com`,
      * `drive.google.com`, `api.example.co.uk`).
      */
     fun isApexDomain(normalizedDomain: String): Boolean {

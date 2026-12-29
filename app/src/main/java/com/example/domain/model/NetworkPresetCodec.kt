@@ -186,6 +186,8 @@ object NetworkPresetCodec {
                     } else {
                         null
                     }
+                    val decodedProbeSec = o.optInt("watchdog_probe_sec", 10).coerceIn(2, 25)
+                    val decodedStallSec = o.optInt("watchdog_stall_sec", 24).coerceIn(maxOf(4, decodedProbeSec + 2), 55)
                     add(
                         NetworkPreset(
                             id = id,
@@ -207,16 +209,16 @@ object NetworkPresetCodec {
                             overrideWatchdog = o.optBoolean("override_watchdog", true),
                             enableStallWatchdog = o.optBoolean("enable_stall_watchdog", true),
                             watchdogSensitivity = watchdogSensitivity,
-                            watchdogProbeSec = o.optInt("watchdog_probe_sec", 10).coerceIn(2, 25),
-                            watchdogStallSec = o.optInt("watchdog_stall_sec", 24).coerceIn(4, 55),
+                            watchdogProbeSec = decodedProbeSec,
+                            watchdogStallSec = decodedStallSec,
                             watchdogCooldownSec = o.optInt("watchdog_cooldown_sec", 35).coerceIn(10, 90),
                             overrideReconnect = o.optBoolean("override_reconnect", true),
                             reconnectOnFailure = o.optBoolean("reconnect_on_failure", true),
                             reconnectOnNetworkChange = o.optBoolean("reconnect_on_network_change", true),
                             maxReconnectAttempts = o.optInt("max_reconnect_attempts", 15).coerceIn(3, 50),
                             reconnectDelaySec = o.optInt("reconnect_delay_sec", 2).coerceIn(1, 10),
-                            handshakeTimeoutSec = o.optInt("handshake_timeout_sec", 8).coerceIn(4, 20),
-                            wsOpenTimeoutSec = o.optInt("ws_open_timeout_sec", 15).coerceIn(5, 30),
+                            handshakeTimeoutSec = o.optInt("handshake_timeout_sec", 8).coerceIn(4, 25),
+                            wsOpenTimeoutSec = o.optInt("ws_open_timeout_sec", 15).coerceIn(5, 35),
                             keepaliveIntervalSecOverride = keepaliveOverride,
                             networkSwitchDebounceSecOverride = debounceOverride,
                             autoRotateSniOnFail = autoRotateSni,

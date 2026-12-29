@@ -25,20 +25,16 @@ data class MultiServerDecision(
  * Deterministic multi-server split-tunneling route evaluator.
  *
  * Precedence order:
- * 1. Global exclusions (`globalExcludedDomains`): ALWAYS route to the currently selected Main VPN server.
- * 2. Domain rules across all enabled [ServerRoutingRule]s using **longest-suffix specificity**:
- *    - Exact / longer domain match ALWAYS beats a broader parent or ecosystem match
- *      (e.g., Rule B `drive.google.com` beats Rule A `google.com`).
- *    - Entering a root/apex domain (e.g. `google.com`, `openai.com`, `discord.com`) automatically
- *      matches all its subdomains (`*.google.com`) PLUS related ecosystem domains when
- *      `includeRelatedDomains = true`.
- *    - Entering a specific subdomain (e.g. `gemini.google.com`) matches ONLY `gemini.google.com`
- *      and `*.gemini.google.com`, never sibling services.
- *    - Per-rule exclusions (`rule.excludedDomains` / `rule.excludedAppPackages`) remove that rule
- *      from matching, allowing either another matching rule to take over or falling back to Main VPN.
- * 3. Per-app pinning (`rule.appPackages`): forces traffic from selected Android apps to the rule's
- *    server unless overridden by a domain rule or excluded by that rule's exclusions.
- * 4. Default: currently connected Main VPN server.
+ * 1. Global exclusions (`globalExcludedDomains`): route through the active main VPN server.
+ * 2. Domain rules across enabled [ServerRoutingRule] entries by longest-suffix specificity:
+ *    - Longer domain matches override broader parent or ecosystem matches
+ *      (e.g., `drive.google.com` overrides `google.com`).
+ *    - Apex domains (e.g., `google.com`, `github.com`, `discord.com`) match all subdomains
+ *      and related ecosystem domains when `includeRelatedDomains = true`.
+ *    - Specific subdomains (e.g., `maps.google.com`) match only that branch and its children.
+ *    - Per-rule exclusions (`excludedDomains` / `excludedAppPackages`) skip that rule.
+ * 3. Per-app pinning (`appPackages`): routes selected apps to the rule's server unless overridden.
+ * 4. Default: active main VPN server.
  */
 object MultiServerRoutingEngine {
 

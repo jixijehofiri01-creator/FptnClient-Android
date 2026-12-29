@@ -296,6 +296,24 @@ object ProtectedRuApps {
         }
     }
 
+    private val telegramClientPrefixes = setOf(
+        "org.telegram.messenger",
+        "org.telegram.plus",
+        "org.thunderdog.challegram",
+        "tw.nekomimi.nekogram",
+        "nekox.messenger",
+        "com.exteragram.messenger",
+        "com.radolyn.ayugram",
+        "uz.unnarsx.cherrygram",
+        "org.vidogram.messenger",
+        "app.nicegram",
+        "xyz.nextalone.nagram",
+        "org.forkclient.messenger",
+        "it.owlgram.android",
+        "com.ime.android",
+        "org.telegram.biftogram",
+    )
+
     /**
      * Checks whether [packageName] is explicitly exempted (browsers like Yandex Browser,
      * secondary VPN apps, Telegram clients, or `app_exclusion_exceptions.xml`).
@@ -306,7 +324,7 @@ object ProtectedRuApps {
     ): Boolean {
         val pkg = packageName.trim().lowercase()
         if (pkg.isEmpty()) return false
-        if (pkg.contains("telegram") || pkg.contains("nekogram") || pkg.contains("exteragram") || pkg.contains("ayugram")) {
+        if (matchesPrefixSet(pkg, telegramClientPrefixes)) {
             return true
         }
         return matchesPrefixSet(pkg, exceptionPrefixes)

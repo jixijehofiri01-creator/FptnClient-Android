@@ -39,8 +39,12 @@ object FptnTokenParser {
     private const val PREFIX_STANDARD = "fptn:"
     private const val PREFIX_STANDARD_URI = "fptn://"
     private const val MAX_DECOMPRESSED_BYTES = 2 * 1024 * 1024
+    private const val MAX_RAW_INPUT_CHARS = 512 * 1024
 
     fun parse(rawInput: String): TokenParseResult {
+        if (rawInput.length > MAX_RAW_INPUT_CHARS) {
+            return TokenParseResult.Failure("Токен превышает допустимый размер (${MAX_RAW_INPUT_CHARS / 1024} КБ).")
+        }
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {
             return TokenParseResult.Failure("Токен пуст. Вставьте реальный токен FPTN.")

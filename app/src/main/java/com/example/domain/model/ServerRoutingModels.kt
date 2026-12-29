@@ -30,9 +30,9 @@ data class ServerRoutingRule(
     val targetServerLabel: String = "",
     val enabled: Boolean = true,
     /**
-     * When true, entering an apex/root domain (e.g. `google.com`, `openai.com`, `discord.com`)
-     * automatically includes its subdomains AND related sibling/CDN ecosystem domains.
-     * Specific subdomains (e.g. `gemini.google.com`) NEVER expand to sibling services.
+     * When true, entering an apex domain (e.g. `google.com`, `github.com`, `discord.com`)
+     * includes its subdomains and related ecosystem domains.
+     * Specific subdomains (e.g. `maps.google.com`) do not expand to sibling services.
      */
     val includeRelatedDomains: Boolean = true,
     val domains: Set<String> = emptySet(),

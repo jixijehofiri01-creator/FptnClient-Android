@@ -1,12 +1,12 @@
 package com.example.core.logging
 
 import android.util.Log
+import com.example.core.lifecycle.AppForegroundTracker
 import com.example.domain.model.LogEntry
 import com.example.domain.model.LogLevel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -61,8 +61,10 @@ object AppLogStore {
         }
     }
 
+    internal fun shouldEmitDebugLogcat(): Boolean =
+        AppForegroundTracker.isForeground || _logs.subscriptionCount.value > 0
+
     private fun append(level: LogLevel, tag: String, message: String) {
-        val threadName = Thread.currentThread().name
         val entry = LogEntry(
             id = nextId.getAndIncrement(),
             timestampMillis = System.currentTimeMillis(),
@@ -80,7 +82,12 @@ object AppLogStore {
         if (snapshot != null) {
             _logs.value = snapshot
         }
+        // Avoid waking system logd daemon via Log.d IPC in background when nobody is viewing logs
+        if (level == LogLevel.DEBUG && !shouldEmitDebugLogcat()) {
+            return
+        }
         runCatching {
+            val threadName = Thread.currentThread().name
             val logcatTag = (LOGCAT_PREFIX + tag).take(23)
             val logcatMsg = "[$threadName] $message"
             when (level) {

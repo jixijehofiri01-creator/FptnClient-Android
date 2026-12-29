@@ -11,9 +11,10 @@ object FptnConstants {
     const val OFFICIAL_TELEGRAM_BOT_URL = "https://t.me/fptn_bot"
     const val OFFICIAL_TELEGRAM_CHANNEL_URL = "https://t.me/fptn_project"
 
-    const val FORK_GITHUB_URL = "https://github.com/jixijehofiri01-creator/FPTN-FLOW"
-    const val FORK_RELEASES_URL = "https://github.com/jixijehofiri01-creator/FPTN-FLOW/releases/latest"
-    const val FORK_RELEASES_API_URL = "https://api.github.com/repos/jixijehofiri01-creator/FPTN-FLOW/releases/latest"
+    const val FORK_GITHUB_URL = "https://github.com/jixijehofiri01-creator/FptnClient-Android"
+    const val FORK_RELEASES_URL = "https://github.com/jixijehofiri01-creator/FptnClient-Android/releases/latest"
+    const val FORK_RELEASES_API_URL = "https://api.github.com/repos/jixijehofiri01-creator/FptnClient-Android/releases/latest"
+    const val FORK_RELEASES_LIST_API_URL = "https://api.github.com/repos/jixijehofiri01-creator/FptnClient-Android/releases?per_page=1"
 
     const val DEFAULT_PING_TIMEOUT_MS = 2_000
     const val RETRY_PING_TIMEOUT_MAX_MS = 3_500

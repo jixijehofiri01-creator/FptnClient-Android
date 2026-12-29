@@ -5,7 +5,7 @@ import com.example.domain.vpn.WatchdogSensitivity
 import kotlin.random.Random
 
 /**
- * Controls notification density and stealth behavior.
+ * Controls notification density and visibility behavior.
  * Default is [FULL_WITH_SPEED] so users always see live speed and all notifications until customized.
  */
 enum class NotificationDisplayMode(
@@ -237,6 +237,7 @@ data class VpnSettings(
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
     val reconnectOnFailure: Boolean = true,
     val reconnectOnNetworkChange: Boolean = true,
+    val captivePortalBypassPromptEnabled: Boolean = true,
     val autoRotateSniOnFail: Boolean = false,
     val autoFailoverServer: Boolean = false,
     val maxReconnectAttempts: Int = 15,
@@ -264,7 +265,7 @@ data class VpnSettings(
     val hotspotManualInterfaces: Set<String> = emptySet(),
     val serverRoutingRules: List<ServerRoutingRule> = emptyList(),
     val serverRoutingGlobalExcludedDomains: Set<String> = emptySet(),
-    // Optional official Google M3 translucent glass design (OFF by default; 0-lag drawWithCache when enabled)
+    // Legacy visual preferences retained for backup/storage compatibility (UI removed)
     val enableGlassDesign: Boolean = false,
     val glassMaterialStyle: GlassMaterialStyle = GlassMaterialStyle.CLEAR_LENS,
     val glassTiltSpecular: Boolean = false,
@@ -272,10 +273,10 @@ data class VpnSettings(
     val glassTintOpacity: Float = 0.42f,
     val glassBorderHighlight: Float = 0.34f,
     val glassRefractionShader: Boolean = false,
-    // Ambient bottom shimmer strictly OFF by default for clean minimal appearance
+    // Subtle bottom ambient glow (OFF by default; syncs softly to connected country flag when enabled)
     val glowBarMode: GlowBarMode = GlowBarMode.OFF,
-    val glowBarIntensity: Float = 0.40f,
-    val glowBarReactToVpn: Boolean = false,
+    val glowBarIntensity: Float = 0.26f,
+    val glowBarReactToVpn: Boolean = true,
     val glowBarRootSystemHook: Boolean = false,
     // Interactive onboarding, dismissible educational hints & Easter Egg high score
     val hasSeenWelcomeShowcase: Boolean = false,
@@ -323,15 +324,10 @@ data class VpnSettings(
             ManualOverrideKey.SERVER !in manualOverrides
 
     /**
-     * Critical-outage failover guard: ONLY triggers when the user explicitly opted in to
-     * [autoFailoverServer] (OFF by default) AND has NOT manually pinned a specific server.
-     * A manually selected server is NEVER auto-switched during handshake, reconnect, or outage.
+     * Critical-outage failover guard: shares the exact same server-sovereignty policy as
+     * [canAutoFailoverServer] so a manually chosen server is never silently replaced.
      */
-    fun canAutoFailoverOnCriticalOutage(): Boolean =
-        autoFailoverServer &&
-            autoSelectBestServer &&
-            selectedServerId == null &&
-            ManualOverrideKey.SERVER !in manualOverrides
+    fun canAutoFailoverOnCriticalOutage(): Boolean = canAutoFailoverServer()
 
     /** Keeps legacy boolean DNS flags synchronized with the single source-of-truth [DnsMode]. */
     fun withDnsMode(mode: DnsMode, smartDnsUrl: String? = null): VpnSettings {
@@ -456,7 +452,11 @@ data class VpnSettings(
                 networkSwitchDebounceSec
             },
             autoRotateSniOnFail = preset.autoRotateSniOnFail ?: autoRotateSniOnFail,
-            autoFailoverServer = autoFailoverServer,
+            autoFailoverServer = if (applyReconnect && !lockServer && preset.autoFailoverServer != null) {
+                preset.autoFailoverServer
+            } else {
+                autoFailoverServer
+            },
             tunMtu = if (applyMtu) preset.tunMtu.coerceIn(1280, 1500) else tunMtu,
             bypassRegion = nextBypassRegion,
             smartRfRouting = nextSmartRf,
@@ -692,19 +692,19 @@ data class VpnSettings(
                 id = "magic_dns_intl",
                 title = "MagicDNS",
                 urlOrHost = "https://magicinfo.art/dns-query",
-                subtitle = "Стабильный резолвер для ИИ-сервисов",
+                subtitle = "Стабильный международный DoH-резолвер",
                 fallbackIpv4 = "217.144.190.216",
                 isBuiltIn = true,
-                category = DnsCategory.INTERNATIONAL_AI,
+                category = DnsCategory.INTERNATIONAL,
             ),
             SavedDnsEntry(
                 id = "bezmezhau_dns",
                 title = "Bezmezhau DNS",
                 urlOrHost = "https://bezmezhau.com/dns-query",
-                subtitle = "Gemini, ChatGPT и Copilot",
+                subtitle = "Международный DoH-резолвер для зарубежных сервисов",
                 fallbackIpv4 = "143.20.64.55",
                 isBuiltIn = true,
-                category = DnsCategory.INTERNATIONAL_AI,
+                category = DnsCategory.INTERNATIONAL,
             ),
             SavedDnsEntry(
                 id = "astracat_commonnet",
@@ -713,34 +713,34 @@ data class VpnSettings(
                 subtitle = "ODoH и фильтрация рекламы",
                 fallbackIpv4 = "108.165.164.224",
                 isBuiltIn = true,
-                category = DnsCategory.INTERNATIONAL_AI,
+                category = DnsCategory.INTERNATIONAL,
             ),
             SavedDnsEntry(
                 id = "comss_smart",
                 title = "Comss.one DNS",
                 urlOrHost = "https://dns.comss.one/dns-query",
-                subtitle = "ИИ-сервисы и фильтрация рекламы",
+                subtitle = "Smart DNS и фильтрация рекламы",
                 fallbackIpv4 = "94.250.253.55",
                 isBuiltIn = true,
-                category = DnsCategory.INTERNATIONAL_AI,
+                category = DnsCategory.INTERNATIONAL,
             ),
             SavedDnsEntry(
                 id = "wlrus_dns",
                 title = "WLRus DNS",
                 urlOrHost = "https://wlrus.cfd/dns-query",
-                subtitle = "Резолвер в зоне .cfd для ИИ-сервисов",
+                subtitle = "Международный резолвер в зоне .cfd",
                 fallbackIpv4 = null,
                 isBuiltIn = true,
-                category = DnsCategory.INTERNATIONAL_AI,
+                category = DnsCategory.INTERNATIONAL,
             ),
             SavedDnsEntry(
                 id = "malw_smart",
                 title = "Malw.link DNS",
                 urlOrHost = "https://dns.malw.link/dns-query",
-                subtitle = "Доступ к ИИ и зарубежным сервисам",
+                subtitle = "Доступ к зарубежным сервисам",
                 fallbackIpv4 = "179.254.166.171",
                 isBuiltIn = true,
-                category = DnsCategory.INTERNATIONAL_AI,
+                category = DnsCategory.INTERNATIONAL,
             ),
             SavedDnsEntry(
                 id = "mafioznik_dns",
@@ -749,25 +749,16 @@ data class VpnSettings(
                 subtitle = "Альтернативный Smart DNS в зоне .xyz",
                 fallbackIpv4 = null,
                 isBuiltIn = true,
-                category = DnsCategory.INTERNATIONAL_AI,
+                category = DnsCategory.INTERNATIONAL,
             ),
             SavedDnsEntry(
                 id = "zapret_mirror_dns",
                 title = "Zapret DNS (зеркало)",
                 urlOrHost = "https://fuckingspeedtest.com/dns-query",
-                subtitle = "Международное зеркало для ИИ-платформ",
+                subtitle = "Международное зеркало Zapret DNS",
                 fallbackIpv4 = "83.217.211.149",
                 isBuiltIn = true,
-                category = DnsCategory.INTERNATIONAL_AI,
-            ),
-            SavedDnsEntry(
-                id = "dns_ai_ru",
-                title = "DNS-AI (.ru)",
-                urlOrHost = "https://dns.dns-ai.ru/dns-query",
-                subtitle = "Низкий пинг в зоне .ru для ИИ",
-                fallbackIpv4 = null,
-                isBuiltIn = true,
-                category = DnsCategory.RU_ZONE_AI,
+                category = DnsCategory.INTERNATIONAL,
             ),
             SavedDnsEntry(
                 id = "geohide_eu",
@@ -776,7 +767,7 @@ data class VpnSettings(
                 subtitle = "Европейский узел GeoHide",
                 fallbackIpv4 = "143.20.64.192",
                 isBuiltIn = true,
-                category = DnsCategory.RU_ZONE_AI,
+                category = DnsCategory.RU_ZONE,
             ),
             SavedDnsEntry(
                 id = "geohide_us",
@@ -785,16 +776,16 @@ data class VpnSettings(
                 subtitle = "Американский узел GeoHide",
                 fallbackIpv4 = "143.20.64.192",
                 isBuiltIn = true,
-                category = DnsCategory.RU_ZONE_AI,
+                category = DnsCategory.RU_ZONE,
             ),
             SavedDnsEntry(
                 id = "dagami_ru",
                 title = "Dagami DNS",
                 urlOrHost = "https://dns.dagami.ru/dns-query",
-                subtitle = "Резолвер в зоне .ru для AI API",
+                subtitle = "Резолвер в зоне .ru с низким откликом",
                 fallbackIpv4 = "48.102.213.179",
                 isBuiltIn = true,
-                category = DnsCategory.RU_ZONE_AI,
+                category = DnsCategory.RU_ZONE,
             ),
             SavedDnsEntry(
                 id = "magic_dns_ru",
@@ -803,7 +794,7 @@ data class VpnSettings(
                 subtitle = "Российская ветка MagicDNS",
                 fallbackIpv4 = "109.120.177.170",
                 isBuiltIn = true,
-                category = DnsCategory.RU_ZONE_AI,
+                category = DnsCategory.RU_ZONE,
             ),
             SavedDnsEntry(
                 id = "astracat_ru",
@@ -812,7 +803,7 @@ data class VpnSettings(
                 subtitle = "Российское зеркало Astracat",
                 fallbackIpv4 = "135.106.217.200",
                 isBuiltIn = true,
-                category = DnsCategory.RU_ZONE_AI,
+                category = DnsCategory.RU_ZONE,
             ),
             SavedDnsEntry(
                 id = "cloudflare_doh",
@@ -938,7 +929,7 @@ data class VpnSettings(
                 subtitle = "Минимальный пинг для российских сайтов",
                 fallbackIpv4 = "77.88.8.8",
                 isBuiltIn = true,
-                category = DnsCategory.RU_ZONE_AI,
+                category = DnsCategory.RU_ZONE,
             ),
             SavedDnsEntry(
                 id = "yandex_safe_doh",
@@ -947,7 +938,7 @@ data class VpnSettings(
                 subtitle = "Защита от фишинга и мошеннических сайтов",
                 fallbackIpv4 = "77.88.8.88",
                 isBuiltIn = true,
-                category = DnsCategory.RU_ZONE_AI,
+                category = DnsCategory.RU_ZONE,
             ),
         )
     }
