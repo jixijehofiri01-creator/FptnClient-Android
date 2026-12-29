@@ -20,16 +20,14 @@ app/build/
 Thumbs.db
 local.properties
 
-# AI workspace / local environment artifacts
-.aistudio/
-metadata.json
-public/
-CLAUDE.md
-.cursorrules
-
-# Local secrets, signing keys & build outputs
+# Local workspace & environment files
 .env
 .env.*
+*.log
+*.tmp
+public/
+
+# Signing keys & release artifacts
 debug.keystore
 debug.keystore.base64
 my-upload-key.jks
@@ -43,7 +41,4 @@ my-upload-key.jks
 *.aab
 /SHA256SUMS.txt
 releases/
-
-# Read-only local upstream reference snapshots
-upstream-reference/
-
+release-apks/

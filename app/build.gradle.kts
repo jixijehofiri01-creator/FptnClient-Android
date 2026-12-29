@@ -9,7 +9,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.example"
+    applicationId = "org.fptn.vpn.client"
     minSdk = 24
     targetSdk = 36
     versionCode = 18

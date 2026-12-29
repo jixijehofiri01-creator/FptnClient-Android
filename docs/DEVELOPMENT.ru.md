@@ -1,18 +1,16 @@
 <p align="center">
-  <a href="DEVELOPMENT.md">English</a> &nbsp;·&nbsp; <strong>Русский</strong> &nbsp;·&nbsp; <a href="../README.ru.md">README</a> &nbsp;·&nbsp; <a href="USER_GUIDE.ru.md">Руководство пользователя</a>
+  <strong>Русский</strong> &nbsp;·&nbsp; <a href="DEVELOPMENT.md">English</a> &nbsp;·&nbsp; <a href="../README.md">README</a> &nbsp;·&nbsp; <a href="USER_GUIDE.ru.md">Руководство пользователя</a>
 </p>
 
----
+# Руководство разработчика — FPTN VPN (фанатский форк)
 
-# Руководство разработчика - FPTN VPN (Android-форк)
-
-Документ описывает архитектуру проекта, контракт JNI-моста к нативному ядру, жизненный цикл VPN-сервиса, инварианты безопасности режима Root Stealth, систему мгновенной локализации RU/EN и локальный контур тестирования.
+Документ описывает структуру пакетов проекта, контракт нативного JNI-моста, жизненный цикл VPN и мульти-серверного туннелирования, инварианты безопасности Root-режима, систему мгновенной локализации RU/EN, команды сборки и набор автотестов.
 
 ---
 
 ## 1. Структура модулей и пакетов
 
-Весь код приложения расположен в модуле `:app` (`namespace = "com.example"`, `applicationId = "com.example"`):
+Весь код приложения расположен в модуле `:app` (`namespace = "com.example"`, `applicationId = "com.example"`, `versionName = "0.1"`, `versionCode = 18`):
 
 ```text
 app/src/main/
@@ -43,38 +41,41 @@ app/src/main/
         ├── navigation/FptnNavGraph.kt  # Маршруты Navigation Compose
         ├── core/
         │   ├── clipboard/              # ClipboardHelper
-        │   ├── config/                 # FptnConstants (официальные ссылки и таймауты проб)
+        │   ├── config/                 # FptnConstants (ссылки, таймауты)
         │   ├── haptics/                # HapticEngine
         │   ├── logging/                # AppLogStore (кольцевой буфер логов в памяти)
-        │   ├── performance/            # DevicePerformanceProfile (адаптация эффектов под железо)
+        │   ├── performance/            # DevicePerformanceProfile
         │   └── ui/
-        │       ├── components/         # SettingsComponents, SmoothSettingsSlider, ClockAngleDialControl, AppIconCache
+        │       ├── components/         # UnifiedUiPrimitives, SettingsComponents, DismissibleHintBanner, SmoothSettingsSlider, FadingEdge, AppIconCache
         │       ├── effects/            # WaterWaveModifier (AGSL), CrackedGlassEffects
         │       ├── flags/              # CountryFlagCanvas, FlagMatrixTransitionCanvas, PirateFlagRenderer
-        │       ├── localization/       # AppLocalization.kt (LocalIsRussian, tr(), расширения localized*)
-        │       └── theme/              # Color.kt, Theme.kt, Type.kt (палитра Oceanic Material 3)
+        │       ├── localization/       # AppLocalization (LocalIsRussian, tr(), расширения localized*)
+        │       └── theme/              # Color, Theme, Type, ExpressiveMotion (Material 3)
         ├── domain/                     # Чистая Kotlin-логика (проверяется JVM-тестами без эмулятора)
+        │   ├── adaway/                 # AdAwayDomainClassifier, модели фильтров
         │   ├── atmosphere/             # SolarAtmosphereEngine
         │   ├── dns/                    # DnsEndpointParser
-        │   ├── model/                  # VpnSettings, TokenModels, RoutingAndDnsModels, NetworkPresetModels, AppearanceModels
+        │   ├── model/                  # VpnSettings (28 DoH пресетов), TokenModels, ServerRoutingModels, RoutingAndDnsModels, NetworkPresetModels, AppearanceModels
         │   ├── root/                   # SafeRootRulePlanner
-        │   ├── routing/                # SmartRfRouter (82 РФ CIDR), ProtectedRuApps (507 правил + 4 исключения)
+        │   ├── routing/                # MultiServerRoutingEngine, DomainEcosystemRegistry, SmartRfRouter (82 РФ CIDR), ProtectedRuApps (507 правил + 4 исключения)
         │   ├── token/                  # FptnTokenParser
         │   └── vpn/                    # StallWatchdogEvaluator, VpnErrorClassifier
         ├── data/
-        │   ├── local/                  # FptnDatabase (Room + экспорт схемы), TokenDao, TokenEntities, TokenSecretCipher, SettingsDataStore
-        │   ├── remote/                 # WeatherRepository, CoatOfArmsRepository (59 гербов)
-        │   └── repository/             # FptnRepository, BackupCodec (v14), SponsorsFetcher
+        │   ├── local/                  # FptnDatabase (Room), TokenDao, TokenEntities, TokenSecretCipher (Keystore AES-256-GCM), SettingsDataStore
+        │   ├── remote/                 # WeatherRepository, CoatOfArmsRepository (59 гербов), GeoIpAutoUpdater
+        │   └── repository/             # FptnRepository, BackupCodec (v17), SponsorsFetcher
         ├── vpn/
+        │   ├── adaway/                 # AdAwayTunnelDnsFilter, RootAdAwayManager
         │   ├── dns/                    # TunnelDohResolver (DoH-прокси + живой Split-DNS)
+        │   ├── hotspot/                # VpnHotspotManager, VpnHotspotModels, VpnHotspotRoutingPlanner, VpnHotspotTileService
         │   ├── root/                   # RootShellManager, RootStealthTunOpener, RootTunFdHelper, AdaptiveRootBoostController
         │   ├── service/                # FptnVpnService, VpnTunConfigurator, VpnPhysicalNetworkHelper, VpnNotificationManager, PowerLockCoordinator, FptnTileService, VpnStateHolder
         │   ├── sni/                    # SniAutoScanner
-        │   └── tunnel/                 # FptnProtocolClient, TunPacketLoop
-        └── feature/                    # Экраны Jetpack Compose (включая WeatherVolumetricRenderer) и FptnViewModel / FptnUiState
+        │   └── tunnel/                 # FptnProtocolClient, MultiServerTunnelManager, TunPacketLoop
+        └── feature/                    # Экраны Jetpack Compose (home, settings, tokens, routing, dns, adaway, hotspot, bypass, presets, root, backup, appearance, logs, onboarding, share, help, shared)
 ```
 
-**Направление зависимостей:** `feature` → `domain` / `data` / `vpn` → `org.fptn.vpn.services`. Слой `domain` не зависит от Android UI, что позволяет быстро проверять бизнес-логику модульными JVM-тестами.
+**Направление зависимостей:** `feature` → `domain` / `data` / `vpn` → `org.fptn.vpn.services`. Слой `domain` не зависит от Android UI, поэтому логика маршрутизации, DNS, токенов, бэкапов и Root-инвариантов быстро проверяется JVM-тестами.
 
 ---
 
@@ -82,62 +83,54 @@ app/src/main/
 
 Предсобранная библиотека `libfptn_native_lib.so` (собрана из оригинального C++ ядра `libfptn` + BoringSSL) экспортирует JNI-символы, жёстко привязанные к именам пакетов, классов и сигнатурам `native`-методов:
 
-- `org.fptn.vpn.services.websocket.FptnNativeLoader` - однократная безопасная загрузка `fptn_native_lib` с сохранением диагностической ошибки при сбое.
-- `org.fptn.vpn.services.websocket.NativeHttpsClientImpl` - нативный HTTPS-клиент на BoringSSL для `/api/v1/login` и `/api/v1/dns` с проверкой MD5-отпечатка сертификата и передачей стратегии обхода.
-- `org.fptn.vpn.services.websocket.NativeWebSocketClientImpl` - управляет нативным дескриптором под `ReentrantReadWriteLock` (`nativeCreate`, `nativeRun`, `nativeStop`, `nativeSend`, `nativeIsStarted`, `nativeDestroy`, геттеры IPv4/IPv6) и принимает обратные вызовы `onOpenImpl`, `onMessageImpl`, `onFailureImpl` (вынесен на отдельный daemon-executor во избежание дедлоков из нативных потоков) и `onSocketOpenedImpl(int fd)` (для вызова `VpnService.protect(fd)`).
-- `org.fptn.vpn.services.snichecker.SniChecker` - нативная проверка кандидатов SNI напрямую против выбранного сервера с активной стратегией обхода.
+- `org.fptn.vpn.services.websocket.FptnNativeLoader` — однократная безопасная загрузка `fptn_native_lib`.
+- `org.fptn.vpn.services.websocket.NativeHttpsClientImpl` — нативный HTTPS-клиент на BoringSSL для `/api/v1/login` и `/api/v1/dns` с проверкой MD5-отпечатка сертификата.
+- `org.fptn.vpn.services.websocket.NativeWebSocketClientImpl` — управляет нативным дескриптором под `ReentrantReadWriteLock` и выносит колбэки ошибок на отдельный daemon-executor во избежание дедлоков.
+- `org.fptn.vpn.services.snichecker.SniChecker` — нативная проверка кандидатов SNI напрямую против выбранного сервера.
 
-> **Запрещено перемещать, переименовывать или обфусцировать пакет `org.fptn.vpn.services.*`.** Также учтите, что в `SniSpoofingMode.nativeStrategyName()` профили `SNI_REALITY_CHROME_148` и `SNI_REALITY_CHROME_147` сопоставлены со встроенными в бинарник `SNI-REALITY-CHROME-149` и `SNI-REALITY-CHROME-146`, чтобы избежать незаметного отката C++ ядра к базовому `SNI`.
+> **Запрещено перемещать, переименовывать или обфусцировать пакет `org.fptn.vpn.services.*`.**
 
 ---
 
-## 3. Жизненный цикл VPN, туннелирование и Watchdog
+## 3. Жизненный цикл VPN, мульти-сервер и контроль зависаний
 
 - **`FptnVpnService`** (`foregroundServiceType="specialUse"`, `PROPERTY_SPECIAL_USE_FGS_SUBTYPE="vpn_tunnel"`):
-  - `onStartCommand` всегда возвращает `START_NOT_STICKY` и вызывает `stopSelf(startId)` при получении пустого или неизвестного Intent без активного туннеля.
+  - `onStartCommand` возвращает `START_NOT_STICKY` и вызывает `stopSelf(startId)` при пустом или неизвестном Intent без активного туннеля.
   - Публикует состояние подключения и телеметрию скорости через `VpnStateHolder` (`StateFlow`), на который подписаны `FptnViewModel` и `FptnTileService`.
-  - При остановке или ошибке гарантированно закрывает TUN-дескриптор, освобождает нативные ресурсы и выполняет идемпотентный откат Root-правил.
-- **`TunPacketLoop` и `TunnelDohResolver`:**
-  - Читает IPv4/IPv6 пакеты из TUN, выполняет живой Split-DNS для прямых (`DIRECT_RF`) доменов (подавляет `AAAA`, пересылает `A`-запросы через защищённый `DatagramSocket` в физическую сеть и в Root-режиме динамически добавляет `/32 RETURN` до ответа), разрешает остальные DNS-запросы через внутритуннельный DoH при активном Smart DNS и отправляет трафик через нативный WebSocket-туннель.
-  - **`StallWatchdogEvaluator`** отслеживает пропускную способность; при простое `0 Б/с` дольше порога отправляет двойные пробы (UDP:53 DNS + ICMP) и инициирует мягкое переподключение, если ответ не приходит за время `watchdogStallSec`.
-- **`FptnTileService`:**
-  - Выполняет все операции в `tileScope` (`SupervisorJob() + Dispatchers.IO`), отменяемом в `onDestroy()`, без `runBlocking` на главном потоке.
+  - При остановке или сбое гарантированно закрывает TUN-дескриптор, освобождает нативные ресурсы и выполняет идемпотентный откат Root/Hotspot правил.
+- **`TunPacketLoop`, `MultiServerTunnelManager`, `TunnelDohResolver` и `AdAwayTunnelDnsFilter`:**
+  - Обрабатывают пакеты IPv4/IPv6 из TUN, фильтруют рекламные домены AdAway (в VPN-режиме), выполняют живой Split-DNS для прямых доменов, направляют домены и приложения по правилам через дополнительные серверы (`MultiServerTunnelManager`) и проксируют шифрованные DoH-запросы внутри туннеля.
+  - **`StallWatchdogEvaluator`** отслеживает зависания `0 Б/с` двойными пробами (UDP:53 DNS + ICMP) и инициирует мягкое переподключение.
 
 ---
 
-## 4. Режим Root Stealth и безопасность Netfilter (`SafeRootRulePlanner`)
+## 4. Root-режим и безопасность Netfilter (`SafeRootRulePlanner`)
 
-Root Stealth открывает ядерный интерфейс TUN (`fptn0`, валидируется через `SafeRootRulePlanner.sanitizeTunName` с защитой от пересечения с системными `tun0..tun9`) через `libsu` (`RootShellManager` + `RootStealthTunOpener`) без использования системного слота `VpnService`.
-
-Чтобы исключить петли маршрутизации, поломку Google Play Services и ложный восклицательный знак «Нет интернета» на AOSP/Pixel Android 10-16, `SafeRootRulePlanner` соблюдает строгие инварианты (проверяются в `SecurityAndConcurrencyAuditTest`):
+Root-режим открывает ядерный интерфейс TUN (`fptn0`, валидируется `SafeRootRulePlanner.sanitizeTunName`) через `libsu` без занятия системного слота `VpnService`. Ключевые инварианты (проверяются в `SecurityAndConcurrencyAuditTest`):
 
 1. **Только изолированные цепочки:** `FPTN_OUTPUT`, `FPTN_PREROUTING`, `FPTN_POSTROUTING`, `FPTN_MSS` и `FPTN_DNS_NAT`.
 2. **Фильтр запрещённых команд (`validateSafety()`):** блокирует любые правила, затрагивающие `rp_filter`, `ip6tables`, `oem_out`, `bw_`, `st_`, `netd` и `wlan+`.
-3. **Старший байт метки (`0x46000000/0xFF000000`):** не перезаписывает младшие 24 бита AOSP fwmark (`netId`, `explicitlySelected`, `protectedFromVpn`, биты разрешений).
-4. **Таблица маршрутизации и приоритет:** `table 198` с приоритетом `pref 12600` (строго после системных `RULE_PRIORITY_SECURE_VPN = 12000` и `RULE_PRIORITY_PROHIBIT_NON_VPN = 12500`, но до правил сети по умолчанию).
-5. **Обязательные исключения UID:** всегда исключены `appUid`, `AID_ROOT` (`0`), `AID_NETWORK_STACK` (`1073`), IP сервера VPN, loopback и локальные подсети RFC1918.
-6. **Цепочка со вторым VPN:** сокеты FPTN получают бит `0x20000/0x20000` (`protectedFromVpn`), что позволяет схеме `Приложения → Другой VpnService (tun0) → FPTN Root Stealth (fptn0) → Интернет` работать без взаимных блокировок.
-7. **Сериализация операций:** `RootShellManager` защищает изменения Netfilter через `ReentrantLock`, вынося `suspend`-вызовы за пределы блокировки.
+3. **Только старший байт метки (`0x46000000/0xFF000000`):** сохраняет младшие 24 бита AOSP fwmark (`netId`, `explicitlySelected`, `protectedFromVpn`, разрешения).
+4. **Таблица маршрутизации и приоритет:** `table 198` с приоритетом `pref 12600` (после системных `12000`/`12500`, до правил сети по умолчанию).
+5. **Обязательные исключения:** `appUid`, `AID_ROOT` (`0`), `AID_NETWORK_STACK` (`1073`), IP сервера VPN, loopback и локальные подсети RFC1918.
+6. **Цепочка со вторым VPN:** сокеты FPTN получают бит `0x20000/0x20000` (`protectedFromVpn`), позволяя запускать другое `VpnService`-приложение поверх Root-режима.
+7. **Сериализация операций:** `RootShellManager` защищает изменения Netfilter через `ReentrantLock` вне `suspend`-вызовов.
 
 ---
 
-## 5. Система двуязычной локализации (RU / EN)
+## 5. Мгновенная двуязычная локализация (RU / EN)
 
-Клиент поддерживает три режима (`AppLanguage.SYSTEM`, `AppLanguage.RU`, `AppLanguage.EN`), сохраняемых в `SettingsDataStore` с мгновенным применением без пересоздания `MainActivity`:
+Три режима (`AppLanguage.SYSTEM`, `AppLanguage.RU`, `AppLanguage.EN`) сохраняются в `SettingsDataStore` и применяются на лету без пересоздания `MainActivity`:
 
-- **XML-ресурсы:** `app/src/main/res/values/strings.xml` (английский по умолчанию) и `app/src/main/res/values-ru/strings.xml` (русский).
-- **Слой `CompositionLocal` (`AppLocalization.kt`):**
-  - `rememberLocalizedEnvironment()` формирует локализованную `Configuration`, оборачивает контекст Activity через `LocalizedActivityContextWrapper` (сохраняя делегирование `startActivity()` и системных сервисов) и предоставляет `LocalContext`, `LocalConfiguration` и `LocalIsRussian`.
-  - В `@Composable`-функциях используйте `tr(ru, en)`.
-  - Внутри не-composable лямбд (`onClick`, колбэки сообщений, форматтеры ползунков) захватывайте `val isRu = LocalIsRussian.current` в родительском composable и вызывайте `tr(isRu, ru, en)`.
-  - Для доменных enum-ов и пресетов используйте расширения `.localizedTitle()`, `.localizedShortTitle()`, `.localizedSubtitle()` и `.localizedName()` из `AppLocalization.kt`.
+- XML-ресурсы: `res/values/strings.xml` (EN) и `res/values-ru/strings.xml` (RU).
+- `CompositionLocal` в `AppLocalization.kt`: используйте `tr(ru, en)` в `@Composable`, либо захватывайте `val isRu = LocalIsRussian.current` и вызывайте `tr(isRu, ru, en)` внутри обработчиков.
 
 ---
 
-## 6. Сборка, проверка и тестирование
+## 6. Сборка, зависимости и автотесты
 
 ### Версии зависимостей (`gradle/libs.versions.toml`)
-- AGP `9.1.1` · Kotlin `2.4.21` · KSP `2.3.5` · Compose BOM `2024.09.00`
+- AGP `9.1.1` · Kotlin `2.4.21` · KSP `2.3.6` · Compose BOM `2024.09.00`
 - Room `2.7.0` · DataStore `1.1.7` · Navigation Compose `2.8.9`
 - OkHttp `4.12.0` · Brotli `0.1.2` · ZXing `3.5.3` · libsu `6.0.0` · JNA `5.17.0`
 - Robolectric `4.16.1` · Coroutines Test `1.10.2`
@@ -145,64 +138,48 @@ Root Stealth открывает ядерный интерфейс TUN (`fptn0`, 
 ### Команды
 
 ```bash
-# Сборка Debug APK (все архитектуры: arm64-v8a, armeabi-v7a, x86_64)
-gradle :app:assembleDebug
+# Сборка Debug APK (все ABI: arm64-v8a, armeabi-v7a, x86_64)
+./gradlew :app:assembleDebug
 
 # Быстрая сборка под одну архитектуру
-gradle :app:assembleDebug -PtargetAbi=arm64-v8a
+./gradlew :app:assembleDebug -PtargetAbi=arm64-v8a
 
-# Запуск всех 4 наборов JVM и Robolectric тестов
-gradle :app:testDebugUnitTest
-
-# Статический анализ кода
-gradle :app:lintDebug
+# Запуск всех 12 наборов JVM и Robolectric тестов
+./gradlew :app:testDebugUnitTest
 ```
 
-### Существующие наборы тестов (`app/src/test/java/com/example/`)
-- `FptnDomainUnitTest.kt` - парсер токенов (`fptnb:`, `fptn:`, JSON), валидатор DNS, Smart RU-роутинг (82 CIDR, 507 правил, необратимая блокировка РФ, расширение `www.`), разбор Split-DNS пакетов, сетевые пресеты, кодек бэкапов v14, маппинг погоды WMO и логика Watchdog.
-- `SecurityAndConcurrencyAuditTest.kt` - проверка инвариантов `SafeRootRulePlanner`, запрещённых команд Netfilter, исключений UID и конкурентности.
-- `FptnUiInteractionRobolectricTest.kt` - проверка пользовательских сценариев Compose UI под Robolectric.
-- `ExampleRobolectricTest.kt` - дымовая проверка ресурсов приложения под Robolectric.
+### Наборы автотестов (`app/src/test/java/com/example/`)
+1. `FptnDomainUnitTest.kt` — парсер токенов, валидатор DNS, Smart RU-роутинг, Split-DNS пакеты, сетевые пресеты, BackupCodec v17 и контроль зависаний.
+2. `SecurityAndConcurrencyAuditTest.kt` — инварианты `SafeRootRulePlanner`, запрещённые команды Netfilter, исключения UID и потокобезопасность.
+3. `domain/routing/MultiServerRoutingEngineTest.kt` — маршрутизация доменов, поддоменов, экосистем, исключений и приложений по нескольким серверам.
+4. `AdAwayAndStabilityTest.kt` — классификатор AdAway, DNS-фильтрация и проверки стабильности.
+5. `AdAwayAndLiveUpdatesRobolectricTest.kt` — Robolectric-тесты AdAway и обновлений интерфейса/уведомлений.
+6. `FptnUiInteractionRobolectricTest.kt` — сценарии Compose UI под Robolectric.
+7. `CorePolishAndPolicyTest.kt` — настройки по умолчанию и проверки соответствия политикам.
+8. `NewFeaturesVerificationTest.kt` — планировщик Hotspot, Captive Portal, GeoIP и новые модули.
+9. `ParityAndReliabilityVerificationTest.kt` — регрессии надёжности и паритета функций.
+10. `PerformanceAndStabilityStressTest.kt` — стресс-тесты производительности движка маршрутизации.
+11. `QaAuditVerificationTest.kt` — регрессионные тесты исправленных граничных случаев.
+12. `ExampleRobolectricTest.kt` — базовая проверка ресурсов приложения под Robolectric.
 
 ---
 
-## 7. Сборка APK под разные архитектуры и подписанных релизов
+## 7. Сборка APK под разные архитектуры и релизы
 
-`app/build.gradle.kts` поддерживает сборку как универсального APK сразу со всеми тремя ABI (`arm64-v8a`, `armeabi-v7a`, `x86_64`), так и компактных сборок под каждую архитектуру через параметр `-PtargetAbi=<abi>`:
-
-### Переменные окружения для подписи Release
-Передайте параметры ключа подписи через переменные окружения (никогда не добавляйте `.jks` и `.keystore` в Git):
+Параметры ключа подписи передаются только через переменные окружения (никогда не добавляйте `.jks` и `.keystore` в Git):
 
 ```bash
 export KEYSTORE_PATH=/path/to/your-release-key.jks
 export STORE_PASSWORD="your-keystore-password"
 export KEY_PASSWORD="your-key-password"
-# Псевдоним ключа в app/build.gradle.kts: "upload"
-```
 
-### Сборка APK под все платформы и универсального APK
+for ABI in arm64-v8a armeabi-v7a x86_64; do
+  ./gradlew :app:assembleRelease -PtargetAbi=$ABI
+  cp app/build/outputs/apk/release/app-release.apk "FPTN-VPN-v0.1-${ABI}.apk"
+done
 
-```bash
-# 1. ARM 64-bit (основная сборка для современных смартфонов и планшетов)
-gradle :app:assembleRelease -PtargetAbi=arm64-v8a
-cp app/build/outputs/apk/release/app-release.apk FPTN-VPN-v0.1-arm64-v8a.apk
-
-# 2. ARM 32-bit (для старых Android-устройств)
-gradle :app:assembleRelease -PtargetAbi=armeabi-v7a
-cp app/build/outputs/apk/release/app-release.apk FPTN-VPN-v0.1-armeabi-v7a.apk
-
-# 3. x86_64 (эмуляторы и Chromebook)
-gradle :app:assembleRelease -PtargetAbi=x86_64
-cp app/build/outputs/apk/release/app-release.apk FPTN-VPN-v0.1-x86_64.apk
-
-# 4. Универсальный APK (все три архитектуры внутри одного файла)
-gradle :app:assembleRelease
+./gradlew :app:assembleRelease
 cp app/build/outputs/apk/release/app-release.apk FPTN-VPN-v0.1-universal.apk
-
-# 5. Android App Bundle (.aab)
-gradle :app:bundleRelease
 ```
 
-Прикрепите собранные APK-файлы (и контрольные суммы `sha256sum FPTN-VPN-v0.1-*.apk > SHA256SUMS.txt`) к вашему релизу в GitHub Releases, либо отправьте тег (`git tag v0.1 && git push origin v0.1`), чтобы workflow `.github/workflows/release.yml` автоматически собрал и прикрепил все четыре APK.
-
-
+При отправке тега (`git tag v0.1 && git push origin v0.1`) workflow `.github/workflows/release.yml` автоматически прогонит тесты, соберёт все 4 APK + `SHA256SUMS.txt` и опубликует релиз на GitHub.

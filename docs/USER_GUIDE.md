@@ -1,101 +1,129 @@
 <p align="center">
-  <strong>English</strong> &nbsp;·&nbsp; <a href="USER_GUIDE.ru.md">Русский</a> &nbsp;·&nbsp; <a href="../README.md">README</a> &nbsp;·&nbsp; <a href="DEVELOPMENT.md">Developer Guide</a>
+  <a href="USER_GUIDE.ru.md">Русский</a> &nbsp;·&nbsp; <strong>English</strong> &nbsp;·&nbsp; <a href="../README.en.md">README</a> &nbsp;·&nbsp; <a href="DEVELOPMENT.md">Developer Guide</a>
 </p>
 
-# User Guide - FPTN VPN (Android Fork)
+# User Guide — FPTN VPN (Unofficial Fan Fork)
 
-This guide covers installation, choosing the right APK architecture, adding FPTN access tokens, tuning DPI bypass, Smart DNS and website split-routing, optional Root Stealth mode, and resolving common connection issues.
+This guide covers APK installation, multi-token setup, DPI bypass, Multi-Server Split Tunneling, Smart DNS & GeoIP routing, AdAway ad blocking, VPN Hotspot, Captive Portal bypass, optional Root mode, and troubleshooting.
 
 ---
 
 ## 1. Choosing the Right APK & Installing
 
-FPTN VPN bundles native BoringSSL / `libfptn` binaries for three CPU architectures. On the [GitHub Releases](https://github.com/jixijehofiri01-creator/FPTN-FLOW/releases/latest) page, pick the build matching your device:
+FPTN VPN bundles the native BoringSSL / `libfptn` core for three CPU architectures. On **[GitHub Releases](https://github.com/jixijehofiri01-creator/FptnClient-Android/releases/latest)**, choose the build matching your device:
 
-| Build Variant | Best For | Notes |
+| Build Variant | Target Devices | Notes |
 | :--- | :--- | :--- |
-| **`arm64-v8a`** *(Recommended)* | Almost all Android phones & tablets made since 2016 | Smallest APK size, native 64-bit performance |
-| **`armeabi-v7a`** | Legacy 32-bit ARM Android phones | Use only if `arm64-v8a` fails to install |
-| **`x86_64`** | Android emulators, Intel/AMD tablets, Chromebooks | Native x86_64 execution |
-| **`universal`** | Any Android 7.0+ device when unsure | Contains all three ABIs in one APK |
+| **`arm64-v8a`** *(recommended)* | Almost all Android phones & tablets from 2016 onward | Smallest APK size, native 64-bit speed |
+| **`armeabi-v7a`** | Older 32-bit ARM Android devices | Use only if `arm64-v8a` fails to install |
+| **`x86_64`** | x86_64 tablets, Chromebooks, and Android emulators | Native x86_64 build |
+| **`universal`** | Any Android 7.0+ device if unsure of CPU ABI | Contains all three ABIs in one APK |
 
 **Installation steps:**
 1. Download the APK from GitHub Releases.
-2. Tap the APK in your file manager and allow *Install unknown apps* if prompted.
-3. Launch **FPTN VPN** and allow notifications (optional, used for the persistent VPN status bar) and Android VPN permission on first connection.
+2. Open the file and allow *Install unknown apps* when prompted.
+3. Launch **FPTN VPN** and accept the system VPN permission on first connection (and optionally Notifications to see connection status in the status bar).
 
 ---
 
-## 2. Adding Access Tokens (Multi-Token Manager)
+## 2. Adding Access Tokens (Multi-Token Support)
 
-FPTN VPN works with both official FPTN servers and self-hosted `fptn` / `fptn-admin` servers:
+FPTN VPN works with both official FPTN servers and self-hosted `fptn` / `fptn-admin` deployments:
 
-- **Official tokens:** Request a token from the official Telegram bot [@fptn_bot](https://t.me/fptn_bot).
-- **Supported formats:** `fptnb:` / `fptnb://` (Brotli-compressed), `fptn:` / `fptn://` (Base64), raw JSON tokens, and `fptn://` deep links opened from messengers.
-- **Multiple tokens:** Open **Settings → Tokens** to add, rename, enable/disable, or delete multiple tokens side by side. Servers from all enabled tokens appear together in the Server Picker and can be sorted by ping or grouped by token.
+- **Official tokens:** Request from [@fptn_bot](https://t.me/fptn_bot).
+- **Supported formats:** `fptnb:` / `fptnb://` (Brotli-compressed), `fptn:` / `fptn://` (Base64), raw JSON, QR codes, and `fptn://` deep links opened directly from messengers.
+- **Multiple profiles:** In **Settings → Tokens**, add several tokens with custom names, toggle each profile on/off independently, and sort the combined server list by lowest ping.
 
 ---
 
-## 3. Censorship Bypass & Stability Tuning
+## 3. DPI / Censorship Bypass & Connection Stability
 
-Open **Settings → Bypass & Protocol** and **Settings → Stability** to adapt to your ISP or mobile carrier:
+Open **Settings → Bypass & Protocol** and **Settings → Stability**:
 
 - **Bypass Method:**
-  - `SNI / Reality` *(recommended)* - mimics real TLS handshakes of Chrome, Firefox, Yandex Browser, or Safari (16 selectable profiles mapped to compiled-in BoringSSL fingerprints).
-  - `TLS Obfuscation` - disguises the connection as an already established TLS session.
-- **SNI Auto-Scanner:** Tap **Auto-scan SNI** to test domains from bundled `russia.sni` (997 domains) or `global.sni` (282 domains) directly against your active server via native `SniChecker`. Enable **Auto-rotate SNI on failure** to recover automatically from TLS Error `600`.
-- **Sliding Tunnel (`Rolling` / `Dual` / `Triple`):** Keeps standby handshakes warm in the background so long sessions survive aggressive carrier DPI resets.
-- **Stall Watchdog (0 B/s Recovery):** Detects silent mobile blackholes using dual probes (UDP:53 DNS + ICMP) and reconnects cleanly. Use *Gentle* on jittery LTE/5G networks, *Balanced* for everyday use, or *Fast* when testing unstable links.
-- **Network Presets & Manual Overrides:** Built-in presets (*Mobile 4G/5G*, *Wi-Fi / Home*, *DPI Maximum*, *Games & Calls*) switch automatically when moving between Wi-Fi and cellular. If you pin a specific setting (e.g., Smart DNS or custom SNI), manage it in **Settings → Presets → Manual Overrides** so auto-presets never overwrite it.
+  - `SNI / Reality` *(recommended)* — mimics genuine TLS handshakes from Chrome, Firefox, Yandex Browser, or Safari (16 profiles mapped to native BoringSSL fingerprints).
+  - `TLS Obfuscation` — disguises the connection as an ongoing TLS session.
+- **Auto SNI Scanner:** Tap **Find Best SNI** to probe domains from the bundled `russia.sni` (997 domains) and `global.sni` (279 domains) lists directly against your chosen server via native `SniChecker`. Enable **Auto-rotate SNI on failure** for automatic recovery after `600` errors.
+- **Sliding Tunnel (`Single` / `Double` / `Triple`):** Maintains backup channels so long-lived sessions survive aggressive mobile carrier filtering.
+- **Connection Stall Monitor (`0 B/s`):** Detects stalled traffic using dual probes (UDP:53 DNS + ICMP) and performs a soft reconnect. Choose *Gentle* or *Balanced* on unstable LTE/5G networks.
+- **Captive Portal Bypass:** Detects Wi-Fi login portals (hotels, cafes, airports) and lets you temporarily sign in without manually disconnecting everything.
+- **Network Presets & Manual Overrides:** 4 built-in presets (*Mobile 4G/5G*, *Wi-Fi / Home*, *Max DPI*, *Gaming & Calls*) switch automatically on Wi-Fi ↔ cellular changes. Any manually locked setting stays protected from auto-preset changes.
 
 ---
 
-## 4. Smart DNS, Browser `.ru` Routing & Permanent RU Protection
+## 4. Multi-Server Split Tunneling
 
-### Smart DNS Modes (`Settings → DNS`)
-- **Auto FPTN:** Uses the VPN server's internal DNS (`172.20.0.1` / `/api/v1/dns`).
-- **Smart DNS (DoH):** Routes DNS queries inside the tunnel via an encrypted DoH proxy (`TunnelDohResolver`) with 17 built-in catalog servers plus custom user entries.
-- **AdGuard DoH:** Built-in ad/tracker filtering over DoH.
-- **Custom IPv4:** Direct DNS IPv4 resolver inside the tunnel.
+Open **Settings → Routing & Apps → Multi-Server Routing**:
 
-### Why `.ru` / Russian Services Always Stay Direct (Even With Root)
-To protect FPTN exit servers from abuse and blocking, **Russian protection rules are permanently active and cannot be disabled - even on rooted devices**:
-- **82 Russian domestic ASN CIDRs** (`SmartRfRouter`) and **507 official protected RU app rules** (+ 4 exceptions from `always_excluded_apps.xml`) always bypass the VPN tunnel directly.
-- **Telegram Data Center subnets** (`91.108.0.0/16`, `149.154.160.0/20`, etc.) are always forced through the encrypted VPN tunnel.
-- Additional regional bypass profiles (*China*, *Iran*, *Vietnam*) and custom direct/VPN domain rules are available in **Settings → Routing & Apps**.
-
-### Important Tip for Chrome / Chromium Browsers (`.ru` & Custom Direct Sites)
-FPTN VPN uses **live in-tunnel Split-DNS** and `www.` pre-resolution to resolve `.ru` and custom direct sites directly over your physical ISP network while blocking IPv6 bypass leaks.
-- If **Chrome** (or another Chromium browser) has a third-party **Secure DNS (DoH)** provider enabled inside browser settings (`Settings → Privacy and security → Use secure DNS`), Chrome bypasses Android's UDP:53 resolver entirely, preventing domain-based Split-DNS from seeing lookups.
-- **Fix:** Set Chrome's *Use secure DNS* to **With your current service provider** (system default), or disable third-party browser DoH, then reconnect FPTN VPN.
+- Assign specific **domains**, **subdomains**, or **installed Android apps** to a dedicated secondary VPN server while all other traffic continues through your primary server (or directly).
+- **Smart Ecosystem Expansion:** Entering a root domain (e.g. `google.com`, `discord.com`) can automatically include related CDN/sibling domains, while entering a specific subdomain strictly matches only that branch.
+- **Per-Rule Exclusions:** Exclude a specific subdomain back to the main server or route it to a third server.
 
 ---
 
-## 5. Optional Root Stealth Mode (`fptn0`)
+## 5. Smart DNS (DoH), GeoIP & Permanent RU Protection
 
-Available automatically only when Root access (Magisk, KernelSU, or APatch) is detected (**Settings → Root Stealth**):
+### DNS Modes (**Settings → DNS**)
+- **Auto FPTN:** Uses the internal FPTN server DNS (`172.20.0.1` / `/api/v1/dns`).
+- **Smart DNS (DoH):** Encrypted in-tunnel DoH proxy (`TunnelDohResolver`) with **28 built-in resolvers** plus custom DoH endpoints and built-in latency benchmarking.
+- **AdGuard DoH:** DNS-level ad and tracker filtering over DoH.
+- **Manual IPv4:** Custom IPv4 DNS server inside the tunnel.
 
-- Opens a hidden kernel TUN interface (`fptn0`, customizable) without occupying Android's single `VpnService` slot.
-- Uses strictly isolated Netfilter chains (`FPTN_*`), `table 198`, `pref 12600`, and upper-byte `fwmark 0x46000000/0xFF000000` - never touching system `netd`, `ip6tables`, or `rp_filter`.
-- **Secondary VPN Chaining:** Allows running another regular Android `VpnService` app alongside FPTN Root Stealth without routing deadlocks.
-- **Adaptive Root Boost:** Dynamically prioritizes tunnel packet handling when the device is cool and idle, and automatically yields when games, high CPU/thermal load, low RAM, or battery saver are active.
-- **Safe Rollback:** Stopping the VPN or tapping **Reset Root Rules** synchronously tears down all `FPTN_*` chains, `ip rule`, `table 198`, and `fptn0`.
+### GeoIP Regions & Permanent Russian Route Protection
+To protect upstream FPTN servers from abuse and blocking, **Russian direct bypass protection is permanently active across all modes (including Root mode)**:
+- **82 Russian CIDR ranges** (`SmartRfRouter`) and **507 official protected RU app rules** (+ 4 exceptions) always bypass the tunnel directly.
+- **Telegram datacenter ranges** are always routed through the encrypted tunnel.
+- You can optionally enable automatic GeoIP route updates for **Russia, China, Iran, and Vietnam**, plus custom direct/VPN domain rules.
+
+### Important Chrome / Chromium Setting for `.ru` & Direct Domains
+FPTN VPN uses **live in-tunnel Split-DNS** so direct domains resolve via your local ISP without IPv6 leaks.
+- If **Chrome** (or another Chromium browser) uses a custom third-party **Secure DNS (DoH)** provider, browser DNS queries bypass system UDP:53 and Split-DNS cannot inspect them.
+- **Fix:** In Chrome, set *Settings → Privacy and security → Use secure DNS* to **With your current service provider**, then reconnect VPN.
 
 ---
 
-## 6. Appearance, 3D Weather & Backups
+## 6. Built-in Ad & Tracker Blocker (AdAway)
 
-- **Language:** Switch instantly between *System*, *English*, and *Русский* in **Settings → Appearance** without dropping your active VPN session.
-- **3D Volumetric Weather & Shaders:** Choose from 13 weather modes (*Clear*, *Partly Cloudy*, *Cloudy*, *3D Fog*, *Drizzle*, *Rain*, *Heavy Rain*, *Storm*, *Snow*, *Blizzard*, *Hail*, *Auto Location*, *Off*) with wind-strength and 3D fog-depth sliders, plus optional AGSL water-wave ripples and silk-physics flags. Low-RAM devices automatically reduce shader load via `DevicePerformanceProfile`.
-- **Backup & Restore (`Settings → Backup`):** Export full client settings (`BackupCodec` v14), official-compatible FPTN format, or raw tokens to a file (Android SAF) or clipboard.
+Open **Settings → Ad Blocker (AdAway)**:
+
+- **Rootless VPN Mode:** Filters ad and tracker domains inside the VPN tunnel's DNS pipeline (`AdAwayTunnelDnsFilter`) with zero extra VPN slots required.
+- **Root Hosts Mode:** Writes unified hosts rules directly to `/system/etc/hosts` when Root access is available.
+- Manage custom **Allowlist** and **Blocklist** entries, update filter lists, and monitor live blocked-query statistics.
 
 ---
 
-## 7. Troubleshooting & FAQ
+## 7. VPN Hotspot & Wi-Fi Direct Repeater
 
-- **Error `600` (TLS stream truncated / handshake reset):** Usually caused by ISP DPI blocking the current SNI domain or strategy. Run **Auto-scan SNI**, switch the Reality browser profile (e.g., Chrome 149 / Firefox 150 / Yandex 26.4), or try `TLS Obfuscation`.
-- **Error `401` / `403` (Unauthorized):** Your token has expired or been revoked. Request a fresh token from [@fptn_bot](https://t.me/fptn_bot) or your server administrator.
-- **Error `609` (Port unreachable):** The selected node is offline or blocked on your carrier. Pick another server or enable **Auto-failover**.
-- **Tunnel connects, then drops to `0 B/s` on mobile data:** Enable **Stall Watchdog** (*Gentle* or *Balanced*), set **MTU** to `1360`-`1400`, and switch to **Dual Rolling Tunnel**.
-- **VPN killed in background:** Exclude **FPTN VPN** from Android battery optimization in **Settings → Permissions & Battery**.
-- **Diagnostics:** Open **Settings → Logs** to inspect or copy the local ring-buffer log (no logs are ever uploaded externally).
+Open **Settings → VPN Hotspot**:
+
+- Share your active VPN tunnel with laptops, consoles, or other phones over **Wi-Fi Hotspot**, **USB / Ethernet / Bluetooth tethering**, or **Wi-Fi Direct Repeater** (no root needed for Wi-Fi Direct client mode where supported; full hotspot routing available with Root).
+- Includes **TTL spoofing**, **Hotspot Kill Switch** (blocks tethering traffic if VPN drops), and a dedicated **Quick Settings tile** (`VpnHotspotTileService`).
+
+---
+
+## 8. Optional Root Mode (`fptn0`)
+
+**Settings → Root Mode** appears automatically on rooted devices (Magisk, KernelSU, APatch):
+
+- Opens a dedicated kernel TUN interface (`fptn0`, customizable name) without occupying Android's `VpnService` slot.
+- Uses strictly isolated Netfilter chains (`FPTN_*`), routing `table 198`, priority `pref 12600`, and top fwmark byte `0x46000000/0xFF000000` — never touching system `netd`, `ip6tables`, or `rp_filter`.
+- **VPN Chaining:** Run another standard `VpnService` app on top of FPTN Root mode without routing loops.
+- **Clean Rollback:** Disconnecting or tapping **Reset Root Rules** removes all `FPTN_*` chains, `ip rule`, `table 198`, and `fptn0`.
+
+---
+
+## 9. Interface, Battery Tips & Backups
+
+- **Language:** Instant *System* / *Russian* / *English* switching in **Settings → Appearance** without dropping the tunnel.
+- **Visual Effects & Battery:** Visual effects unlock the full potential of Material 3, and every effect can be turned off individually in Appearance settings. To minimize battery drain, route only the apps you need via Split Tunneling and disable Android battery optimization for **FPTN VPN**.
+- **Backups (`Settings → Backup`):** Export and restore all settings with **`BackupCodec` v17**, export in official FPTN compatible format, or copy raw tokens via Android SAF / clipboard.
+
+---
+
+## 10. Troubleshooting (FAQ)
+
+- **Error `600` (TLS stream truncated):** Your ISP/DPI is blocking the current SNI or TLS profile. Run **Find Best SNI**, switch browser fingerprint, or try `TLS Obfuscation`.
+- **Error `401` / `403` (Unauthorized):** Your token expired or was revoked. Get a fresh token from [@fptn_bot](https://t.me/fptn_bot) or your server administrator.
+- **Error `609` (Port unreachable):** The server is temporarily unreachable on your network — switch servers or enable **Auto-fallback to backup server**.
+- **Connected, but speed drops to `0 B/s` on cellular:** Enable **Connection Stall Monitor** (*Gentle* or *Balanced*), check **MTU** (`1360`–`1400`), and try **Double Sliding Tunnel**.
+- **Diagnostics:** Copy sanitized logs from **Settings → Logs** (tokens and passwords are never included).
