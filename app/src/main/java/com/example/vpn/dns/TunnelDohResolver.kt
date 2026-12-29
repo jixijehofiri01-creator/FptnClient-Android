@@ -103,7 +103,12 @@ class TunnelDohResolver(
             if (protectSocket != null) {
                 socketFactory(
                     object : SocketFactory() {
-                        override fun createSocket(): Socket = Socket().also { protectSocket(it) }
+                        override fun createSocket(): Socket = Socket().also { sock ->
+                            if (!protectSocket(sock)) {
+                                runCatching { sock.close() }
+                                throw java.io.IOException("Failed to protect DoH socket")
+                            }
+                        }
                         override fun createSocket(host: String, port: Int): Socket =
                             createProtectedAndConnected(InetSocketAddress(host, port), null)
                         override fun createSocket(
@@ -132,7 +137,10 @@ class TunnelDohResolver(
                             local: InetSocketAddress?,
                         ): Socket {
                             val socket = Socket()
-                            protectSocket(socket)
+                            if (!protectSocket(socket)) {
+                                runCatching { socket.close() }
+                                throw java.io.IOException("Failed to protect DoH socket")
+                            }
                             try {
                                 if (local != null) socket.bind(local)
                                 socket.connect(remote, 2200)
@@ -762,13 +770,31 @@ class TunnelDohResolver(
             out[22] = packet[ihl]
             out[23] = packet[ihl + 1]
 
-            // Orig Seq + 1 (for SYN) -> AckNum; Orig Ack -> SeqNum
+            // RFC 793 §3.4:
+            // - Established segment (ACK set, e.g. TLS ClientHello): SEQ = origAck, RST|ACK with ACK = origSeq + payloadLen.
+            // - Initial SYN (no ACK): SEQ = 0, RST|ACK with ACK = origSeq + 1.
             val origSeq = ((packet[ihl + 4].toLong() and 0xFFL) shl 24) or
                 ((packet[ihl + 5].toLong() and 0xFFL) shl 16) or
                 ((packet[ihl + 6].toLong() and 0xFFL) shl 8) or
                 (packet[ihl + 7].toLong() and 0xFFL)
-            val ackNum = (origSeq + 1L) and 0xFFFFFFFFL
-            // SeqNum = 0 (bytes 24..27 already 0)
+            val origAck = ((packet[ihl + 8].toLong() and 0xFFL) shl 24) or
+                ((packet[ihl + 9].toLong() and 0xFFL) shl 16) or
+                ((packet[ihl + 10].toLong() and 0xFFL) shl 8) or
+                (packet[ihl + 11].toLong() and 0xFFL)
+            val origTcpHdrLen = ((packet[ihl + 12].toInt() ushr 4) and 0x0F) * 4
+            val origFlags = packet[ihl + 13].toInt() and 0xFF
+            val hasAck = (origFlags and 0x10) != 0
+            val ipTotalLen = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
+            val payloadLen = (ipTotalLen - ihl - origTcpHdrLen).coerceAtLeast(0)
+
+            val seqNum = if (hasAck) origAck else 0L
+            val ackAdvance = if (payloadLen > 0) payloadLen.toLong() else 1L
+            val ackNum = (origSeq + ackAdvance) and 0xFFFFFFFFL
+
+            out[24] = ((seqNum ushr 24) and 0xFFL).toByte()
+            out[25] = ((seqNum ushr 16) and 0xFFL).toByte()
+            out[26] = ((seqNum ushr 8) and 0xFFL).toByte()
+            out[27] = (seqNum and 0xFFL).toByte()
             out[28] = ((ackNum ushr 24) and 0xFFL).toByte()
             out[29] = ((ackNum ushr 16) and 0xFFL).toByte()
             out[30] = ((ackNum ushr 8) and 0xFFL).toByte()

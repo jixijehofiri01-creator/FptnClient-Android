@@ -52,7 +52,7 @@ object VpnPresetAutoSwitchHelper {
         val transportChanged = previousTransport != null && previousTransport != confirmedTransport
         val activeMismatches = allowMatchWhenActiveMismatches &&
             (activePreset == null || activePreset.trigger != confirmedTransport)
-        if (!transportChanged && !activeMismatches && allowMatchWhenActiveMismatches) {
+        if (!transportChanged && !activeMismatches) {
             return PresetAutoSwitchResult(applied = false, updatedSettings = currentSettings)
         }
 

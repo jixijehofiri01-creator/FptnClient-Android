@@ -78,7 +78,12 @@ internal class VpnNotificationManager(
     private var cachedPromotionAvailable: Boolean = true
 
     private val graphLock = Any()
-    private var cachedGraphBitmap: Bitmap? = null
+    private val cachedGraphBitmaps = arrayOfNulls<Bitmap>(2)
+    private val cachedGraphCanvases = arrayOfNulls<Canvas>(2)
+    private var graphBufferSlot = 0
+    private var cachedDownloadShader: LinearGradient? = null
+    private var cachedUploadShader: LinearGradient? = null
+    private val captivePortalNotificationId = alertNotificationId + 1
     private val sparkGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(26, 255, 255, 255)
         strokeWidth = 1.2f
@@ -148,7 +153,7 @@ internal class VpnNotificationManager(
             }
             val stealthChannel = NotificationChannel(
                 stealthStatusChannelId,
-                "${res.getString(R.string.notification_channel_name)} (Stealth)",
+                "${res.getString(R.string.notification_channel_name)} (Minimal)",
                 NotificationManager.IMPORTANCE_MIN,
             ).apply {
                 description = res.getString(R.string.notification_channel_desc)
@@ -429,10 +434,18 @@ internal class VpnNotificationManager(
         return synchronized(graphLock) {
             val width = 560
             val height = 136
-            val bmp = cachedGraphBitmap?.takeIf { !it.isRecycled && it.width == width && it.height == height }
-                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { cachedGraphBitmap = it }
-
-            val canvas = Canvas(bmp)
+            val slot = graphBufferSlot
+            graphBufferSlot = (slot + 1) and 1
+            val existing = cachedGraphBitmaps[slot]
+            val bmp = if (existing != null && !existing.isRecycled && existing.width == width && existing.height == height) {
+                existing
+            } else {
+                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                    cachedGraphBitmaps[slot] = it
+                    cachedGraphCanvases[slot] = Canvas(it)
+                }
+            }
+            val canvas = cachedGraphCanvases[slot] ?: Canvas(bmp).also { cachedGraphCanvases[slot] = it }
             canvas.drawColor(Color.parseColor("#0F141C"))
 
             val padX = 18f
@@ -451,6 +464,12 @@ internal class VpnNotificationManager(
 
             // Draw Upload line first (warm emerald/teal), then Download line on top (bright sky cyan)
             if (!uploadHistory.isNullOrEmpty() && uploadHistory.size >= 2) {
+                val uploadShader = cachedUploadShader ?: LinearGradient(
+                    0f, padTop, 0f, height - padBottom,
+                    Color.argb(54, 122, 230, 184),
+                    Color.argb(4, 122, 230, 184),
+                    Shader.TileMode.CLAMP,
+                ).also { cachedUploadShader = it }
                 drawSparklineSeries(
                     canvas = canvas,
                     series = uploadHistory,
@@ -461,12 +480,17 @@ internal class VpnNotificationManager(
                     chartH = chartH,
                     bottomY = height - padBottom,
                     lineColor = Color.rgb(122, 230, 184),
-                    fillTopColor = Color.argb(54, 122, 230, 184),
-                    fillBottomColor = Color.argb(4, 122, 230, 184),
+                    fillShader = uploadShader,
                     strokeWidth = 3.2f,
                 )
             }
 
+            val downloadShader = cachedDownloadShader ?: LinearGradient(
+                0f, padTop, 0f, height - padBottom,
+                Color.argb(92, 76, 175, 255),
+                Color.argb(6, 76, 175, 255),
+                Shader.TileMode.CLAMP,
+            ).also { cachedDownloadShader = it }
             drawSparklineSeries(
                 canvas = canvas,
                 series = history,
@@ -477,12 +501,11 @@ internal class VpnNotificationManager(
                 chartH = chartH,
                 bottomY = height - padBottom,
                 lineColor = Color.rgb(106, 200, 255),
-                fillTopColor = Color.argb(92, 76, 175, 255),
-                fillBottomColor = Color.argb(6, 76, 175, 255),
+                fillShader = downloadShader,
                 strokeWidth = 4.2f,
             )
 
-            bmp.copy(Bitmap.Config.ARGB_8888, false)
+            bmp
         }
     }
 
@@ -496,8 +519,7 @@ internal class VpnNotificationManager(
         chartH: Float,
         bottomY: Float,
         lineColor: Int,
-        fillTopColor: Int,
-        fillBottomColor: Int,
+        fillShader: LinearGradient,
         strokeWidth: Float,
     ) {
         val count = series.size
@@ -523,7 +545,7 @@ internal class VpnNotificationManager(
         sparkFillPath.lineTo(prevX, bottomY)
         sparkFillPath.close()
 
-        sparkFillPaint.shader = LinearGradient(0f, padTop, 0f, bottomY, fillTopColor, fillBottomColor, Shader.TileMode.CLAMP)
+        sparkFillPaint.shader = fillShader
         canvas.drawPath(sparkFillPath, sparkFillPaint)
 
         sparkStrokePaint.color = lineColor
@@ -544,8 +566,14 @@ internal class VpnNotificationManager(
         ensureChannels()
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         val res = localizedResources()
-        val title = res.getString(R.string.vpn_notif_server_unreachable_title, server.cleanName)
-        val conciseBody = reason.take(120)
+        val isEn = appLanguage == AppLanguage.EN ||
+            (appLanguage == AppLanguage.SYSTEM && Locale.getDefault().language == "en")
+        val title = if (isEn) {
+            "${server.notificationTitle} — no signal"
+        } else {
+            "${server.notificationTitle} — нет связи"
+        }
+        val conciseBody = formatConciseReason(reason, isEn)
         val channelId = if (displayMode == NotificationDisplayMode.SILENT_ERRORS_ONLY ||
             displayMode == NotificationDisplayMode.MINIMAL_STEALTH ||
             displayMode == NotificationDisplayMode.ROOT_ULTRA_STEALTH_HIDDEN
@@ -600,20 +628,17 @@ internal class VpnNotificationManager(
         val res = localizedResources()
         val isEn = appLanguage == AppLanguage.EN ||
             (appLanguage == AppLanguage.SYSTEM && Locale.getDefault().language == "en")
-        val title = if (isEn) {
-            "${failedServer.cleanName} is unreachable"
-        } else {
-            "Сервер ${failedServer.cleanName} не отвечает"
-        }
+        val title = formatServerSwitchArrowTitle(failedServer, suggestedServer)
+        val conciseReason = formatConciseReason(reason, isEn)
         val body = if (isEn) {
-            "$reason. Switch to ${suggestedServer.cleanName}?"
+            "$conciseReason — tap to switch"
         } else {
-            "$reason. Переключиться на ${suggestedServer.cleanName}?"
+            "$conciseReason — нажмите для переключения"
         }
         val switchLabel = if (isEn) {
-            "Switch to ${suggestedServer.cleanName}"
+            "→ ${suggestedServer.cleanName}"
         } else {
-            "Переключить на ${suggestedServer.cleanName}"
+            "→ ${suggestedServer.cleanName}"
         }
         val channelId = if (displayMode == NotificationDisplayMode.SILENT_ERRORS_ONLY ||
             displayMode == NotificationDisplayMode.MINIMAL_STEALTH ||
@@ -675,11 +700,11 @@ internal class VpnNotificationManager(
         val isEn = appLanguage == AppLanguage.EN ||
             (appLanguage == AppLanguage.SYSTEM && Locale.getDefault().language == "en")
         val title = if (server != null) {
-            res.getString(R.string.vpn_notif_server_disconnected_title, server.cleanName)
+            if (isEn) "${server.notificationTitle} — disconnected" else "${server.notificationTitle} — отключено"
         } else {
             errorInfo.title
         }
-        val summary = errorInfo.details.ifBlank { errorInfo.title }.take(140)
+        val summary = formatConciseReason(errorInfo.details.ifBlank { errorInfo.title }, isEn)
         val channelId = if (displayMode == NotificationDisplayMode.SILENT_ERRORS_ONLY ||
             displayMode == NotificationDisplayMode.MINIMAL_STEALTH ||
             displayMode == NotificationDisplayMode.ROOT_ULTRA_STEALTH_HIDDEN
@@ -733,6 +758,74 @@ internal class VpnNotificationManager(
         runCatching {
             context.getSystemService(NotificationManager::class.java)?.cancel(alertNotificationId)
         }
+    }
+
+    /**
+     * Posts a clear 3-action alert when Android 100% confirms a Captive Portal (`NET_CAPABILITY_CAPTIVE_PORTAL`)
+     * on the physical network while VPN is active.
+     */
+    fun showCaptivePortalDetectedAlert(
+        networkName: String? = null,
+        displayMode: NotificationDisplayMode = NotificationDisplayMode.FULL_WITH_SPEED,
+        isRootSession: Boolean = false,
+    ) {
+        if (displayMode == NotificationDisplayMode.ROOT_ULTRA_STEALTH_HIDDEN && isRootSession) {
+            return
+        }
+        ensureChannels()
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        val isEn = appLanguage == AppLanguage.EN ||
+            (appLanguage == AppLanguage.SYSTEM && Locale.getDefault().language == "en")
+        val title = if (isEn) {
+            "Wi-Fi sign-in required"
+        } else {
+            "Требуется вход в сеть"
+        }
+        val body = if (isEn) {
+            val prefix = networkName?.takeIf { it.isNotBlank() }?.let { "$it: " }.orEmpty()
+            "${prefix}Open login page outside VPN?"
+        } else {
+            val prefix = networkName?.takeIf { it.isNotBlank() }?.let { "$it: " }.orEmpty()
+            "${prefix}Открыть страницу авторизации в обход VPN?"
+        }
+        val loginLabel = if (isEn) "Sign in outside VPN" else "Войти в обход VPN"
+        val cancelLabel = if (isEn) "Cancel" else "Отмена"
+        val neverLabel = if (isEn) "Don't show again" else "Не показывать"
+
+        val notification = NotificationCompat.Builder(context, alertChannelId)
+            .setSmallIcon(R.drawable.ic_qs_fptn)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(buildCaptivePortalActionPendingIntent(120, FptnVpnService.ACTION_CAPTIVE_PORTAL_LOGIN))
+            .addAction(0, loginLabel, buildCaptivePortalActionPendingIntent(121, FptnVpnService.ACTION_CAPTIVE_PORTAL_LOGIN))
+            .addAction(0, cancelLabel, buildCaptivePortalActionPendingIntent(122, FptnVpnService.ACTION_CAPTIVE_PORTAL_DISMISS))
+            .addAction(0, neverLabel, buildCaptivePortalActionPendingIntent(123, FptnVpnService.ACTION_CAPTIVE_PORTAL_DISABLE_FOREVER))
+            .build()
+
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.notify(captivePortalNotificationId, notification)
+        }.onFailure { ex ->
+            AppLogStore.warn("VpnService", "Не удалось показать уведомление Captive Portal: ${ex.message}")
+        }
+    }
+
+    fun cancelCaptivePortalAlert() {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(captivePortalNotificationId)
+        }
+    }
+
+    private fun buildCaptivePortalActionPendingIntent(requestCode: Int, actionName: String): PendingIntent {
+        val intent = Intent(context, FptnVpnService::class.java).apply {
+            action = actionName
+        }
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        return PendingIntent.getService(context, requestCode, intent, flags)
     }
 
     private fun buildSwitchBackupPendingIntent(requestCode: Int, serverId: Long): PendingIntent {
@@ -816,6 +909,28 @@ internal class VpnNotificationManager(
 
         internal fun computeSparklineMaxScale(history: List<Float>): Float =
             ((history.maxOrNull() ?: 0f) * 1.15f).coerceAtLeast(12f)
+
+        /** Factual arrow title for server transitions: "🇺🇸 USA → 🇩🇪 Germany". */
+        internal fun formatServerSwitchArrowTitle(fromServer: FptnServer, toServer: FptnServer): String =
+            "${fromServer.notificationTitle} → ${toServer.notificationTitle}"
+
+        /** Strips verbose boilerplate into a short factual status reason. */
+        internal fun formatConciseReason(rawReason: String, isEn: Boolean): String {
+            val cleaned = rawReason.trim()
+            if (cleaned.isEmpty()) return if (isEn) "Connection lost" else "Потеря сигнала"
+            val lower = cleaned.lowercase(Locale.ROOT)
+            return when {
+                lower.contains("stall") || lower.contains("завис") || lower.contains("тишин") ->
+                    if (isEn) "Signal stalled" else "Зависание сигнала"
+                lower.contains("timeout") || lower.contains("таймаут") ->
+                    if (isEn) "Server timeout" else "Сервер не отвечает"
+                lower.contains("handshake") || lower.contains("tls") || lower.contains("ssl") ->
+                    if (isEn) "TLS handshake failed" else "Сбой рукопожатия TLS"
+                lower.contains("offline") || lower.contains("нет сети") || lower.contains("network") ->
+                    if (isEn) "No internet signal" else "Потеря сигнала сети"
+                else -> cleaned.take(96)
+            }
+        }
 
         /**
          * Builds a minimal, clean <= 7-char status pill for Android 16 Live Updates:

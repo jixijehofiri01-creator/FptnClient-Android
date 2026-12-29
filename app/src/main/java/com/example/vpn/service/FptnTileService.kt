@@ -31,11 +31,26 @@ class FptnTileService : TileService() {
     private val tileScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val tileIcon by lazy { Icon.createWithResource(this, R.drawable.ic_qs_fptn) }
     private var stateObserverJob: Job? = null
-    private var clickJob: Job? = null
+    private var prefetchJob: Job? = null
+
+    @Volatile
+    private var cachedUseRootMode: Boolean = false
+
+    @Volatile
+    private var cachedPreferredServerId: Long? = null
 
     override fun onStartListening() {
         super.onStartListening()
         syncTileState()
+        prefetchJob?.cancel()
+        prefetchJob = tileScope.launch(Dispatchers.IO) {
+            runCatching {
+                val app = application as? FptnApplication ?: return@launch
+                val settings = app.container.repository.getSettings()
+                cachedUseRootMode = settings.useRootMode
+                cachedPreferredServerId = settings.selectedServerId
+            }
+        }
         stateObserverJob?.cancel()
         stateObserverJob = tileScope.launch {
             VpnStateHolder.connectionState.collect {
@@ -51,7 +66,7 @@ class FptnTileService : TileService() {
     }
 
     override fun onDestroy() {
-        clickJob?.cancel()
+        prefetchJob?.cancel()
         stateObserverJob?.cancel()
         tileScope.cancel()
         super.onDestroy()
@@ -75,38 +90,30 @@ class FptnTileService : TileService() {
                 syncTileState()
             }
             else -> {
-                if (clickJob?.isActive == true) return
-                clickJob = tileScope.launch {
-                    val (useStealthRoot, preferredServerId) = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val app = application as? FptnApplication ?: return@runCatching (false to null)
-                            val settings = app.container.repository.getSettings()
-                            (settings.useRootMode && RootShellManager.isRootAvailable.value) to settings.selectedServerId
-                        }.getOrDefault(false to null)
+                // Call startForegroundService synchronously inside onClick() so Android 14+ preserves
+                // the Quick Settings FGS launch exemption without async coroutine hop latency.
+                val useRoot = cachedUseRootMode && RootShellManager.isRootAvailable.value
+                val prepare = if (useRoot) null else VpnService.prepare(this)
+                if (prepare == null) {
+                    FptnVpnService.startConnect(this, cachedPreferredServerId)
+                } else {
+                    val launch = Intent(this, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-
-                    val prepare = if (useStealthRoot) null else VpnService.prepare(this@FptnTileService)
-                    if (prepare == null) {
-                        FptnVpnService.startConnect(this@FptnTileService, preferredServerId)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val pending = PendingIntent.getActivity(
+                            this,
+                            REQUEST_CODE_OPEN_APP,
+                            launch,
+                            PendingIntent.FLAG_IMMUTABLE,
+                        )
+                        startActivityAndCollapse(pending)
                     } else {
-                        val launch = Intent(this@FptnTileService, MainActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                            val pending = PendingIntent.getActivity(
-                                this@FptnTileService,
-                                REQUEST_CODE_OPEN_APP,
-                                launch,
-                                PendingIntent.FLAG_IMMUTABLE,
-                            )
-                            startActivityAndCollapse(pending)
-                        } else {
-                            @Suppress("DEPRECATION")
-                            startActivityAndCollapse(launch)
-                        }
+                        @Suppress("DEPRECATION")
+                        startActivityAndCollapse(launch)
                     }
-                    syncTileState()
                 }
+                syncTileState()
             }
         }
     }
@@ -119,7 +126,7 @@ class FptnTileService : TileService() {
                 tile.state = Tile.STATE_ACTIVE
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     tile.subtitle = if (state.isRootMode) {
-                        "Stealth • ${state.server.cleanName}"
+                        "Root • ${state.server.cleanName}"
                     } else {
                         state.server.cleanName
                     }

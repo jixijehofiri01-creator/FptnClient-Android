@@ -27,6 +27,7 @@ class TunPacketLoop(
     private val onTunWriteFailure: ((Exception) -> Unit)? = null,
 ) {
     private val running = AtomicBoolean(false)
+    private val resourcesClosed = AtomicBoolean(false)
     private val rxBytesTotal = AtomicLong(0L)
     private val txBytesTotal = AtomicLong(0L)
     private val consecutiveWriteErrors = AtomicInteger(0)
@@ -112,6 +113,7 @@ class TunPacketLoop(
         )
 
         var exitReason = "running=false"
+        var localTxBytes = txBytesTotal.get()
 
         try {
             while (running.get()) {
@@ -143,7 +145,8 @@ class TunPacketLoop(
                 if ((tunRevents and OsConstants.POLLIN) != 0) {
                     val bytesRead = inputStream.read(packetBuffer)
                     if (bytesRead > 0) {
-                        txBytesTotal.addAndGet(bytesRead.toLong())
+                        localTxBytes += bytesRead.toLong()
+                        txBytesTotal.lazySet(localTxBytes)
                         onOutboundPacket(packetBuffer, bytesRead)
                     } else if (bytesRead < 0) {
                         exitReason = "read_eof($bytesRead)"
@@ -177,6 +180,7 @@ class TunPacketLoop(
         var writtenBytes = 0L
         try {
             synchronized(writeLock) {
+                if (!running.get()) return 0L
                 val out = tunOutStream ?: return 0L
                 for (pkt in packets) {
                     if (pkt.isNotEmpty()) {
@@ -208,6 +212,7 @@ class TunPacketLoop(
         if (!running.get() || packet.isEmpty()) return
         try {
             synchronized(writeLock) {
+                if (!running.get()) return
                 tunOutStream?.write(packet)
             }
             rxBytesTotal.addAndGet(packet.size.toLong())
@@ -241,27 +246,37 @@ class TunPacketLoop(
     fun snapshotCounters(): Pair<Long, Long> = rxBytesTotal.get() to txBytesTotal.get()
 
     fun stop() {
-        if (!running.compareAndSet(true, false)) {
-            if (Thread.currentThread() !== readerThread) {
-                closeResources()
-            }
-            return
-        }
-        // Trigger immediate wakeup of Os.poll()
-        runCatching {
-            wakeupWriteFd?.let { fd ->
-                Os.write(fd, byteArrayOf(1), 0, 1)
+        val wasRunning = running.compareAndSet(true, false)
+        if (wasRunning) {
+            // Trigger immediate wakeup of Os.poll()
+            runCatching {
+                wakeupWriteFd?.let { fd ->
+                    Os.write(fd, byteArrayOf(1), 0, 1)
+                }
             }
         }
         val worker = readerThread
-        if (worker != null && Thread.currentThread() !== worker) {
-            runCatching { worker.join(600) }
+        if (worker == null) {
             closeResources()
+            return
+        }
+        if (Thread.currentThread() !== worker) {
+            runCatching { worker.join(WORKER_STOP_JOIN_TIMEOUT_MS) }
+            if (worker.isAlive) {
+                // Worker is still finishing an in-flight callback/read; interrupt and let its
+                // finally block close the TUN FD safely instead of closing an active FD under it.
+                worker.interrupt()
+                runCatching { worker.join(500L) }
+            }
+            if (!worker.isAlive) {
+                closeResources()
+            }
         }
     }
 
     private fun closeResources() {
         synchronized(closeLock) {
+            if (!resourcesClosed.compareAndSet(false, true)) return
             synchronized(writeLock) {
                 runCatching { tunOutStream?.close() }
                 tunOutStream = null
@@ -281,5 +296,6 @@ class TunPacketLoop(
         private const val POLL_TIMEOUT_MS = 1000
         private const val TX_COUNTER_FLUSH_BATCH = 8
         private const val FATAL_WRITE_ERROR_THRESHOLD = 5
+        private const val WORKER_STOP_JOIN_TIMEOUT_MS = 2_000L
     }
 }

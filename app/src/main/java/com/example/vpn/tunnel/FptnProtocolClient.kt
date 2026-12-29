@@ -398,8 +398,9 @@ class FptnProtocolClient(
                 if (len > 0 && offset + len <= frame.size) {
                     return frame.copyOfRange(offset, offset + len)
                 }
+                return ByteArray(0)
             }
-            return frame
+            return ByteArray(0)
         }
 
         private fun writeVarint(out: ByteArrayOutputStream, value: Int) {
@@ -426,6 +427,7 @@ internal class FingerprintTrustManager(
         }
         val leaf = chain?.firstOrNull()
             ?: throw CertificateException("Сервер не предоставил X.509 сертификат.")
+        leaf.checkValidity()
         val digest = MessageDigest.getInstance("MD5").digest(leaf.encoded)
         val actualHex = digest.joinToString("") { "%02x".format(it) }
         if (!actualHex.equals(normalizedExpected, ignoreCase = true)) {

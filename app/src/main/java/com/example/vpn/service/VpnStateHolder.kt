@@ -46,6 +46,12 @@ object VpnStateHolder {
             state is VpnConnectionState.WaitingForNetwork ||
             state is VpnConnectionState.SwitchingServer
 
+    val isActiveSession: Boolean
+        get() {
+            val state = _connectionState.value
+            return state is VpnConnectionState.Connected || isInFlightState(state)
+        }
+
     fun currentTransitionCycleId(): Long = transitionCycleId.get()
 
     /**

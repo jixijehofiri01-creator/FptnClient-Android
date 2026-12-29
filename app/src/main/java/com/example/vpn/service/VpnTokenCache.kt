@@ -13,64 +13,64 @@ internal data class NativeLoginResult(
 /**
  * Thread-safe short-lived cache for FPTN access tokens and resolved server DNS addresses so
  * soft and rapid reconnects skip redundant /api/v1/login round-trips.
+ *
+ * Uses a single immutable [Snapshot] stored behind a `@Volatile` reference so readers always
+ * observe a consistent tuple of `(token, serverId, sni, strategy, dnsIpv4, dnsIpv6, timestamp)`.
  */
 internal class VpnTokenCache(
     private val ttlMs: Long,
     private val officialTunIpv4: String,
 ) {
-    @Volatile
-    private var cachedAccessToken: String? = null
+    private data class Snapshot(
+        val accessToken: String,
+        val serverId: Long,
+        val sni: String,
+        val strategy: String,
+        val dnsIpv4: String,
+        val dnsIpv6: String?,
+        val storedAtMillis: Long,
+    )
 
     @Volatile
-    private var cachedTokenServerId: Long = -1L
+    private var snapshot: Snapshot? = null
 
-    @Volatile
-    private var cachedTokenSni: String = ""
-
-    @Volatile
-    private var cachedTokenStrategy: String = ""
-
-    @Volatile
-    private var cachedTokenDnsIpv4: String = ""
-
-    @Volatile
-    private var cachedTokenDnsIpv6: String? = null
-
-    @Volatile
-    private var cachedTokenAtMillis: Long = 0L
-
+    @Synchronized
     fun put(
         token: String,
         serverId: Long,
         sni: String,
         strategy: String,
-        dnsIpv4: String = cachedTokenDnsIpv4,
-        dnsIpv6: String? = cachedTokenDnsIpv6,
+        dnsIpv4: String? = null,
+        dnsIpv6: String? = null,
     ) {
-        cachedAccessToken = token
-        cachedTokenServerId = serverId
-        cachedTokenSni = sni
-        cachedTokenStrategy = strategy
-        if (dnsIpv4.isNotBlank()) cachedTokenDnsIpv4 = dnsIpv4
-        if (dnsIpv6 != null) cachedTokenDnsIpv6 = dnsIpv6
-        cachedTokenAtMillis = System.currentTimeMillis()
+        val prev = snapshot?.takeIf { it.serverId == serverId }
+        val resolvedDns4 = dnsIpv4?.takeIf { it.isNotBlank() } ?: prev?.dnsIpv4.orEmpty()
+        val resolvedDns6 = dnsIpv6 ?: prev?.dnsIpv6
+        snapshot = Snapshot(
+            accessToken = token,
+            serverId = serverId,
+            sni = sni,
+            strategy = strategy,
+            dnsIpv4 = resolvedDns4,
+            dnsIpv6 = resolvedDns6,
+            storedAtMillis = System.currentTimeMillis(),
+        )
     }
 
-    fun getReusableToken(serverId: Long, sni: String, strategy: String): String? {
-        val token = cachedAccessToken ?: return null
-        val ageMs = System.currentTimeMillis() - cachedTokenAtMillis
-        return if (
-            token.isNotBlank() &&
-            ageMs in 0..ttlMs &&
-            cachedTokenServerId == serverId &&
-            cachedTokenSni.equals(sni, ignoreCase = true) &&
-            cachedTokenStrategy.equals(strategy, ignoreCase = true)
-        ) {
-            token
-        } else {
-            null
+    private fun getMatchingSnapshot(serverId: Long, sni: String, strategy: String): Snapshot? {
+        val current = snapshot ?: return null
+        val ageMs = System.currentTimeMillis() - current.storedAtMillis
+        return current.takeIf {
+            it.accessToken.isNotBlank() &&
+                ageMs in 0..ttlMs &&
+                it.serverId == serverId &&
+                it.sni.equals(sni, ignoreCase = true) &&
+                it.strategy.equals(strategy, ignoreCase = true)
         }
     }
+
+    fun getReusableToken(serverId: Long, sni: String, strategy: String): String? =
+        getMatchingSnapshot(serverId, sni, strategy)?.accessToken
 
     fun getReusableLoginResult(
         serverId: Long,
@@ -79,26 +79,21 @@ internal class VpnTokenCache(
         fallbackDnsIpv4: String,
         needsServerDns: Boolean,
     ): NativeLoginResult? {
-        val token = getReusableToken(serverId, sni, strategy) ?: return null
-        val resolvedDns = cachedTokenDnsIpv4.ifBlank {
+        val current = getMatchingSnapshot(serverId, sni, strategy) ?: return null
+        val resolvedDns = current.dnsIpv4.ifBlank {
             if (needsServerDns) return null else FptnProtocolClient.resolveSafeDns(fallbackDnsIpv4, officialTunIpv4)
         }
         return NativeLoginResult(
-            accessToken = token,
+            accessToken = current.accessToken,
             dnsIpv4 = resolvedDns,
-            dnsIpv6 = cachedTokenDnsIpv6,
-            usedSni = sni,
-            usedStrategy = strategy,
+            dnsIpv6 = current.dnsIpv6,
+            usedSni = current.sni,
+            usedStrategy = current.strategy,
         )
     }
 
+    @Synchronized
     fun invalidate() {
-        cachedAccessToken = null
-        cachedTokenServerId = -1L
-        cachedTokenSni = ""
-        cachedTokenStrategy = ""
-        cachedTokenDnsIpv4 = ""
-        cachedTokenDnsIpv6 = null
-        cachedTokenAtMillis = 0L
+        snapshot = null
     }
 }

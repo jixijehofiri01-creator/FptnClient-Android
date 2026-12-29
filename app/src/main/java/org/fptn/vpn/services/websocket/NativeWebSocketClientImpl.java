@@ -7,7 +7,10 @@
 package org.fptn.vpn.services.websocket;
 
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
@@ -23,12 +26,26 @@ public class NativeWebSocketClientImpl {
         void onSocketOpened(int fd);
     }
 
-    private static final ExecutorService FAILURE_DISPATCH_EXECUTOR =
-            Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "fptn-ws-failure-dispatch");
-                t.setDaemon(true);
-                return t;
-            });
+    private static final AtomicInteger FAILURE_THREAD_SEQ = new AtomicInteger(1);
+    private static final ExecutorService FAILURE_DISPATCH_EXECUTOR = createFailureExecutor();
+
+    private static ExecutorService createFailureExecutor() {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                1,
+                4,
+                30L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(64),
+                r -> {
+                    Thread t = new Thread(r, "fptn-ws-dispatch-" + FAILURE_THREAD_SEQ.getAndIncrement());
+                    t.setDaemon(true);
+                    return t;
+                },
+                new ThreadPoolExecutor.DiscardPolicy()
+        );
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
 
     private final Callbacks callbacks;
     private final ReentrantReadWriteLock handleLock = new ReentrantReadWriteLock();
@@ -181,7 +198,10 @@ public class NativeWebSocketClientImpl {
     @Override
     protected void finalize() throws Throwable {
         try {
-            release();
+            // Avoid blocking ART FinalizerDaemon on native stop/destroy locks; dispatch off-thread.
+            if (!released && nativeHandle != 0L) {
+                FAILURE_DISPATCH_EXECUTOR.execute(this::release);
+            }
         } finally {
             super.finalize();
         }

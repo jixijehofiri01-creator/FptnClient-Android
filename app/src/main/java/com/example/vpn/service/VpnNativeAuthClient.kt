@@ -186,11 +186,7 @@ internal object VpnNativeAuthClient {
             if (loginResp == null || loginResp.code != 200) {
                 val nativeCode = loginResp?.code ?: 0
                 val rawErr = loginResp?.errorMessage.orEmpty()
-                val safeBodyPreview = loginResp?.body
-                    ?.replace(Regex(""""(access_token|token|password)"\s*:\s*"[^"]*""""), "\"$1\":\"<redacted>\"")
-                    ?.take(220)
-                    ?.trim()
-                    .orEmpty()
+                val safeBodyPreview = sanitizeBodyForLog(loginResp?.body, maxLen = 220)
                 val info = VpnErrorClassifier.classifyNativeHttpFailure(
                     code = nativeCode,
                     errorMessage = loginResp?.errorMessage,
@@ -217,13 +213,13 @@ internal object VpnNativeAuthClient {
             val accessToken = loginJson?.optString("access_token", "").orEmpty()
                 .ifBlank { loginJson?.optString("token", "").orEmpty() }
             if (accessToken.isBlank()) {
-                val safeBody = loginResp.body?.take(140).orEmpty()
-                AppLogStore.error("Auth", "Login HTTP 200 without access_token | bodyLen=${loginResp.body?.length ?: 0} | preview=$safeBody")
+                val safeBody = sanitizeBodyForLog(loginResp.body, maxLen = 140)
+                AppLogStore.error("Auth", "Login HTTP 200 without access_token | bodyLen=${loginResp.body?.length ?: 0} | preview=${safeBody.ifBlank { "empty" }}")
                 return Result.failure(
                     FptnConnectionException(
                         VpnErrorInfo(
                             title = "Сервер не выдал access_token",
-                            details = "Ответ /api/v1/login (HTTP 200): $safeBody",
+                            details = "Ответ /api/v1/login (HTTP 200): ${safeBody.ifBlank { "пустой ответ" }}",
                             hint = "Проверьте актуальность токена или выберите другой сервер.",
                         ),
                     ),
@@ -240,7 +236,7 @@ internal object VpnNativeAuthClient {
                     val dnsMs = System.currentTimeMillis() - dnsT0
                     AppLogStore.debug(
                         "Auth",
-                        "GET /api/v1/dns attempt=$dnsAttempt/2 -> code=${dnsResp?.code ?: 0} | elapsed=${dnsMs}ms | err=${dnsResp?.errorMessage?.ifBlank { "none" } ?: "null"} | body=${dnsResp?.body?.take(160) ?: "empty"}",
+                        "GET /api/v1/dns attempt=$dnsAttempt/2 -> code=${dnsResp?.code ?: 0} | elapsed=${dnsMs}ms | bodyLen=${dnsResp?.body?.length ?: 0} | err=${dnsResp?.errorMessage?.ifBlank { "none" } ?: "null"}",
                     )
                     if (dnsResp != null && dnsResp.code == 200 && !dnsResp.body.isNullOrBlank()) {
                         runCatching {
@@ -280,4 +276,14 @@ internal object VpnNativeAuthClient {
             httpsClient.release()
         }
     }
+
+    private fun sanitizeBodyForLog(raw: String?, maxLen: Int): String = raw
+        ?.replace(
+            Regex(""""(access_token|refresh_token|token|password|secret|authorization)"\s*:\s*"[^"]*"""", RegexOption.IGNORE_CASE),
+            "\"$1\":\"<redacted>\"",
+        )
+        ?.replace(Regex("""Bearer\s+[A-Za-z0-9._\-]+""", RegexOption.IGNORE_CASE), "Bearer <redacted>")
+        ?.take(maxLen)
+        ?.trim()
+        .orEmpty()
 }

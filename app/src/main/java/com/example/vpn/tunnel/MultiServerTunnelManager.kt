@@ -163,6 +163,8 @@ class MultiServerTunnelManager(
     private val flowTable = ConcurrentHashMap<Long, FlowEntry>()
     // Pending UDP DNS queries keyed by (txId << 16 | clientSrcPort) for accurate IP learning & NAT restore
     private val pendingDnsByKey = ConcurrentHashMap<Int, PendingDnsQuery>()
+    // Bounded TCP ClientHello reassembler for fragmented / non-443 TLS SNI inspection
+    private val tlsReassembler = TlsClientHelloReassembler()
 
     // Fast non-blocking UID caches so TUN loop never touches /proc/net synchronously
     private val procNetPortUidCache = ConcurrentHashMap<Long, Int>()
@@ -302,15 +304,18 @@ class MultiServerTunnelManager(
                 val addrs = runCatching { InetAddress.getAllByName(host) }.getOrNull() ?: continue
                 for (addr in addrs) {
                     val ip = addr.hostAddress ?: continue
-                    ipRouteCache.putIfAbsent(
-                        ip,
-                        IpRouteEntry(
-                            targetServerId = targetId,
-                            domain = host,
-                            isExplicitExclusion = false,
-                            updatedAtMs = now,
-                        ),
-                    )
+                    if (!ipRouteCache.containsKey(ip)) {
+                        putIpRouteEntry(
+                            ip = ip,
+                            entry = IpRouteEntry(
+                                targetServerId = targetId,
+                                domain = host,
+                                isExplicitExclusion = false,
+                                updatedAtMs = now,
+                            ),
+                            now = now,
+                        )
+                    }
                 }
                 resolvedCount++
             }
@@ -720,10 +725,6 @@ class MultiServerTunnelManager(
         if (ips.isEmpty()) return
 
         val now = System.currentTimeMillis()
-        if (ipRouteCache.size > MAX_IP_CACHE_ENTRIES) {
-            val cutoff = now - IP_CACHE_TTL_MS
-            ipRouteCache.entries.removeIf { it.value.updatedAtMs < cutoff }
-        }
         val isExclusion = pending?.isExplicitExclusion == true
         val targetId = if (isExclusion) {
             null
@@ -732,12 +733,44 @@ class MultiServerTunnelManager(
         }
         val domainLabel = pending?.domain.orEmpty()
         for (ip in ips) {
-            ipRouteCache[ip] = IpRouteEntry(
-                targetServerId = targetId,
-                domain = domainLabel,
-                isExplicitExclusion = isExclusion,
-                updatedAtMs = now,
+            putIpRouteEntry(
+                ip = ip,
+                entry = IpRouteEntry(
+                    targetServerId = targetId,
+                    domain = domainLabel,
+                    isExplicitExclusion = isExclusion,
+                    updatedAtMs = now,
+                ),
+                now = now,
             )
+        }
+    }
+
+    private fun putIpRouteEntry(ip: String, entry: IpRouteEntry, now: Long) {
+        if (ipRouteCache.size >= MAX_IP_CACHE_ENTRIES && !ipRouteCache.containsKey(ip)) {
+            val cutoff = now - IP_CACHE_TTL_MS
+            ipRouteCache.entries.removeIf { it.value.updatedAtMs < cutoff }
+            if (ipRouteCache.size >= MAX_IP_CACHE_ENTRIES) {
+                val targetDrop = (MAX_IP_CACHE_ENTRIES / 4).coerceAtLeast(1)
+                ipRouteCache.entries
+                    .sortedBy { it.value.updatedAtMs }
+                    .take(targetDrop)
+                    .forEach { ipRouteCache.remove(it.key, it.value) }
+            }
+        }
+        ipRouteCache[ip] = entry
+    }
+
+    private fun evictFlowTableIfNeeded(now: Long) {
+        if (flowTable.size < MAX_FLOW_ENTRIES) return
+        val cutoff = now - FLOW_TTL_MS
+        flowTable.entries.removeIf { it.value.lastSeenAtMs < cutoff }
+        if (flowTable.size >= MAX_FLOW_ENTRIES) {
+            val targetDrop = (MAX_FLOW_ENTRIES / 4).coerceAtLeast(1)
+            flowTable.entries
+                .sortedBy { it.value.lastSeenAtMs }
+                .take(targetDrop)
+                .forEach { flowTable.remove(it.key, it.value) }
         }
     }
 
@@ -760,9 +793,10 @@ class MultiServerTunnelManager(
             if (existingFlow != null && (now - existingFlow.lastSeenAtMs) < FLOW_TTL_MS) {
                 existingFlow.lastSeenAtMs = now
                 if (existingFlow.targetServerId == MAIN_SERVER_SENTINEL) {
-                    // Opportunistically inspect TCP:443 ClientHello on flows pinned at SYN time
-                    // so subsequent connections to this IP route to the secondary server!
-                    if (hasDomainRules && !existingFlow.sniInspected && version == 4 && length >= 52) {
+                    // Opportunistically inspect TLS ClientHello (any TCP port, including fragmented
+                    // 2-segment handshakes) on flows pinned at SYN time so subsequent connections
+                    // to this IP route to the secondary server!
+                    if (hasDomainRules && !existingFlow.sniInspected && version == 4 && length >= 41) {
                         sniffTlsSniAndLearnIp(packet, length, now, existingFlow)
                     }
                     return false
@@ -800,10 +834,10 @@ class MultiServerTunnelManager(
             else -> null
         }
 
-        // Also check TLS ClientHello SNI if this packet happens to carry one (e.g. reused TCP flow)
+        // Also check TLS ClientHello SNI (any TCP port, including fragmented handshakes)
         var sniAlreadyChecked = false
-        if (ipEntry == null && hasDomainRules && version == 4 && length >= 52) {
-            val sni = extractTlsClientHelloSniIpv4(packet, length)
+        if (ipEntry == null && hasDomainRules && version == 4 && length >= 41) {
+            val sni = tlsReassembler.inspectIpv4TcpPacket(packet, length, nowMs = now)
             if (sni != null) {
                 sniAlreadyChecked = true
                 val sniDecision = compiledRules.decide(
@@ -814,11 +848,15 @@ class MultiServerTunnelManager(
                     sniDecision.reason == MultiServerDecisionReason.RULE_EXCLUDED_TO_MAIN
                 val sniTarget = sniDecision.targetServerId?.takeIf { it != mainServerId }
                 if (sniTarget != null || sniExcluded) {
-                    ipRouteCache[dstIp] = IpRouteEntry(
-                        targetServerId = if (sniExcluded) null else sniTarget,
-                        domain = sni,
-                        isExplicitExclusion = sniExcluded,
-                        updatedAtMs = now,
+                    putIpRouteEntry(
+                        ip = dstIp,
+                        entry = IpRouteEntry(
+                            targetServerId = if (sniExcluded) null else sniTarget,
+                            domain = sni,
+                            isExplicitExclusion = sniExcluded,
+                            updatedAtMs = now,
+                        ),
+                        now = now,
                     )
                     if (decidedServerId == null && !sniExcluded) {
                         decidedServerId = sniTarget
@@ -833,11 +871,7 @@ class MultiServerTunnelManager(
             MAIN_SERVER_SENTINEL
         }
         if (flowKey != 0L) {
-            if (flowTable.size >= MAX_FLOW_ENTRIES) {
-                val cutoff = now - FLOW_TTL_MS
-                flowTable.entries.removeIf { it.value.lastSeenAtMs < cutoff }
-                if (flowTable.size >= MAX_FLOW_ENTRIES) flowTable.clear()
-            }
+            evictFlowTableIfNeeded(now)
             flowTable[flowKey] = FlowEntry(
                 targetServerId = pinnedTarget,
                 lastSeenAtMs = now,
@@ -856,7 +890,7 @@ class MultiServerTunnelManager(
         now: Long,
         flow: FlowEntry,
     ) {
-        val sni = extractTlsClientHelloSniIpv4(packet, length) ?: return
+        val sni = tlsReassembler.inspectIpv4TcpPacket(packet, length, nowMs = now) ?: return
         flow.sniInspected = true
         val dstIp = extractDstIpString(packet, length, 4) ?: return
         val decision = compiledRules.decide(domain = sni)
@@ -864,11 +898,15 @@ class MultiServerTunnelManager(
             decision.reason == MultiServerDecisionReason.RULE_EXCLUDED_TO_MAIN
         val target = decision.targetServerId?.takeIf { it != mainServerId }
         if (target != null || excluded) {
-            ipRouteCache[dstIp] = IpRouteEntry(
-                targetServerId = if (excluded) null else target,
-                domain = sni,
-                isExplicitExclusion = excluded,
-                updatedAtMs = now,
+            putIpRouteEntry(
+                ip = dstIp,
+                entry = IpRouteEntry(
+                    targetServerId = if (excluded) null else target,
+                    domain = sni,
+                    isExplicitExclusion = excluded,
+                    updatedAtMs = now,
+                ),
+                now = now,
             )
         }
     }
@@ -898,6 +936,7 @@ class MultiServerTunnelManager(
         ipRouteCache.clear()
         flowTable.clear()
         pendingDnsByKey.clear()
+        tlsReassembler.clear()
         procNetPortUidCache.clear()
         cmFlowUidCache.clear()
         val resolversToClose = customDohResolvers.values.toList()
@@ -1117,15 +1156,23 @@ class MultiServerTunnelManager(
             return map
         }
 
-        private fun computeFlowKey(packet: ByteArray, length: Int, version: Int): Long {
-            val proto: Int
-            val headerLen: Int
-            var dstHash = 0L
+        private fun mix64(value: Long): Long {
+            var z = value
+            z = (z xor (z ushr 33)) * -0xae502812aa7333L
+            z = (z xor (z ushr 33)) * -0x3b314601e57a13adL
+            return z xor (z ushr 33)
+        }
+
+        internal fun computeFlowKey(packet: ByteArray, length: Int, version: Int): Long {
+            var proto: Int
+            var headerLen: Int
+            var dstHashLo: Long
+            var dstHashHi = 0L
             if (version == 4) {
                 headerLen = (packet[0].toInt() and 0x0F) * 4
-                if (length < headerLen + 4) return 0L
+                if (headerLen < 20 || length < headerLen + 4) return 0L
                 proto = packet[9].toInt() and 0xFF
-                dstHash = ((packet[16].toLong() and 0xFF) shl 24) or
+                dstHashLo = ((packet[16].toLong() and 0xFF) shl 24) or
                     ((packet[17].toLong() and 0xFF) shl 16) or
                     ((packet[18].toLong() and 0xFF) shl 8) or
                     (packet[19].toLong() and 0xFF)
@@ -1133,17 +1180,43 @@ class MultiServerTunnelManager(
                 headerLen = 40
                 if (length < headerLen + 4) return 0L
                 proto = packet[6].toInt() and 0xFF
-                for (i in 24 until 40) {
-                    dstHash = dstHash * 31L + (packet[i].toLong() and 0xFF)
+                var hops = 0
+                while (hops < 4 && (proto == 0 || proto == 43 || proto == 44 || proto == 60)) {
+                    if (proto == 44) {
+                        if (length < headerLen + 8) return 0L
+                        proto = packet[headerLen].toInt() and 0xFF
+                        headerLen += 8
+                    } else {
+                        if (length < headerLen + 2) return 0L
+                        val nextHdr = packet[headerLen].toInt() and 0xFF
+                        val extLen = ((packet[headerLen + 1].toInt() and 0xFF) + 1) * 8
+                        if (extLen <= 0 || length < headerLen + extLen) return 0L
+                        proto = nextHdr
+                        headerLen += extLen
+                    }
+                    hops++
+                }
+                if (length < headerLen + 4) return 0L
+                dstHashHi = 0L
+                for (i in 24 until 32) {
+                    dstHashHi = (dstHashHi shl 8) or (packet[i].toLong() and 0xFF)
+                }
+                dstHashLo = 0L
+                for (i in 32 until 40) {
+                    dstHashLo = (dstHashLo shl 8) or (packet[i].toLong() and 0xFF)
                 }
             }
             if (proto != OsConstants.IPPROTO_TCP && proto != OsConstants.IPPROTO_UDP) return 0L
             val srcPort = ((packet[headerLen].toInt() and 0xFF) shl 8) or (packet[headerLen + 1].toInt() and 0xFF)
             val dstPort = ((packet[headerLen + 2].toInt() and 0xFF) shl 8) or (packet[headerLen + 3].toInt() and 0xFF)
-            return (proto.toLong() shl 56) xor
-                (srcPort.toLong() shl 40) xor
-                (dstPort.toLong() shl 24) xor
-                (dstHash and 0xFFFFFFFFL)
+            val tupleWord = (version.toLong() shl 48) or
+                (proto.toLong() shl 32) or
+                (srcPort.toLong() shl 16) or
+                (dstPort.toLong() and 0xFFFFL)
+            val mixed = mix64(tupleWord) xor
+                mix64(dstHashLo xor -0x61c8864680b583ebL) xor
+                if (dstHashHi != 0L) mix64(dstHashHi xor 0x2545F4914F6CDD1DL) else 0L
+            return if (mixed == 0L) 1L else mixed
         }
 
         private fun extractDstIpString(packet: ByteArray, length: Int, version: Int): String? {
@@ -1240,52 +1313,10 @@ class MultiServerTunnelManager(
         }
 
         /**
-         * Lightweight zero-dependency TLS ClientHello SNI extractor for IPv4 TCP:443 packets.
+         * Lightweight zero-dependency TLS ClientHello SNI extractor for IPv4 TCP packets on any port.
          */
-        internal fun extractTlsClientHelloSniIpv4(packet: ByteArray, length: Int): String? {
-            if (length < 52) return null
-            val ihl = (packet[0].toInt() and 0x0F) * 4
-            if ((packet[9].toInt() and 0xFF) != 6) return null
-            if (length < ihl + 20) return null
-            val dstPort = ((packet[ihl + 2].toInt() and 0xFF) shl 8) or (packet[ihl + 3].toInt() and 0xFF)
-            if (dstPort != 443) return null
-            val tcpHeaderLen = ((packet[ihl + 12].toInt() ushr 4) and 0x0F) * 4
-            val tlsOffset = ihl + tcpHeaderLen
-            if (tlsOffset + 44 >= length) return null
-            if ((packet[tlsOffset].toInt() and 0xFF) != 0x16) return null
-            if ((packet[tlsOffset + 5].toInt() and 0xFF) != 0x01) return null
-
-            var pos = tlsOffset + 5 + 4 + 2 + 32
-            if (pos >= length) return null
-            val sessionIdLen = packet[pos].toInt() and 0xFF
-            pos += 1 + sessionIdLen
-            if (pos + 2 > length) return null
-            val cipherSuitesLen = ((packet[pos].toInt() and 0xFF) shl 8) or (packet[pos + 1].toInt() and 0xFF)
-            pos += 2 + cipherSuitesLen
-            if (pos + 1 > length) return null
-            val compressionLen = packet[pos].toInt() and 0xFF
-            pos += 1 + compressionLen
-            if (pos + 2 > length) return null
-            val extensionsLen = ((packet[pos].toInt() and 0xFF) shl 8) or (packet[pos + 1].toInt() and 0xFF)
-            pos += 2
-            val extensionsEnd = (pos + extensionsLen).coerceAtMost(length)
-
-            while (pos + 4 <= extensionsEnd) {
-                val extType = ((packet[pos].toInt() and 0xFF) shl 8) or (packet[pos + 1].toInt() and 0xFF)
-                val extLen = ((packet[pos + 2].toInt() and 0xFF) shl 8) or (packet[pos + 3].toInt() and 0xFF)
-                pos += 4
-                if (pos + extLen > extensionsEnd) break
-                if (extType == 0x0000 && extLen >= 5) {
-                    val nameType = packet[pos + 2].toInt() and 0xFF
-                    val nameLen = ((packet[pos + 3].toInt() and 0xFF) shl 8) or (packet[pos + 4].toInt() and 0xFF)
-                    if (nameType == 0 && pos + 5 + nameLen <= extensionsEnd && nameLen in 3..253) {
-                        return String(packet, pos + 5, nameLen, Charsets.US_ASCII).lowercase()
-                    }
-                }
-                pos += extLen
-            }
-            return null
-        }
+        internal fun extractTlsClientHelloSniIpv4(packet: ByteArray, length: Int): String? =
+            TlsSniInspector.extractSniFromIpv4TcpPacket(packet, length)
 
         private const val INVALID_UID = -1
     }
