@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 /**
  * Ambient reduced-motion signal derived from Android's `Settings.Global.ANIMATOR_DURATION_SCALE`.
  * When `true`, spatial overshoot, depth scaling, and horizontal travel collapse cleanly to crisp
- * opacity/direct settles (open-ui AI.md accessibility & reduced-motion contract).
+ * opacity/direct settles (accessibility & reduced-motion contract).
  */
 val LocalReducedMotion = compositionLocalOf { false }
 

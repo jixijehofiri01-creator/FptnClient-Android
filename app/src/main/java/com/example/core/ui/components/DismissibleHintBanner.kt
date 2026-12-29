@@ -2,16 +2,11 @@ package com.example.core.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,10 +77,7 @@ fun DismissibleHintBanner(
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = glassContainerColor(cs.surfaceContainerHigh),
-            border = BorderStroke(
-                width = 1.dp,
-                color = cs.outlineVariant.copy(alpha = 0.55f),
-            ),
+            border = standardCardBorder(),
             modifier = Modifier
                 .fillMaxWidth()
                 .glassSurfaceEffect(cornerRadius = 22.dp)
@@ -125,18 +117,11 @@ fun DismissibleHintBanner(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         if (!recommendationBadge.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = cs.primary.copy(alpha = 0.14f),
-                            ) {
-                                Text(
-                                    text = recommendationBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cs.primary,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
-                            }
+                            UnifiedStatusPill(
+                                label = recommendationBadge,
+                                containerColor = cs.primary.copy(alpha = 0.14f),
+                                contentColor = cs.primary,
+                            )
                             Spacer(modifier = Modifier.height(4.dp))
                         }
                         Text(
@@ -157,9 +142,7 @@ fun DismissibleHintBanner(
                             hapticEngine.performSegmentTick(view)
                             onDismissHint(hintId)
                         },
-                        modifier = Modifier
-                            .size(36.dp)
-                            .testTag("hint_close_$hintId"),
+                        modifier = Modifier.testTag("hint_close_$hintId"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,

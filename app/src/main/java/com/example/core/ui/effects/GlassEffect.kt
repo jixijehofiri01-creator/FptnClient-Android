@@ -190,7 +190,8 @@ fun rememberGlassTiltState(enabled: Boolean): GlassTiltState {
         fun registerSensor() {
             if (!registered) {
                 registered = runCatching {
-                    sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+                    // 15 Hz + hardware FIFO batching cuts IMU wakeup power ~4x vs SENSOR_DELAY_UI (60 Hz)
+                    sensorManager.registerListener(listener, sensor, 66_000, 66_000)
                 }.getOrDefault(false)
             }
         }
@@ -244,38 +245,36 @@ fun glassContainerColor(
     val density = cfg.tintOpacity.coerceIn(0.15f, 0.90f)
 
     val styleDelta = when (cfg.style) {
-        GlassMaterialStyle.CLEAR_LENS -> -0.04f
-        GlassMaterialStyle.AURORA_VEIL -> -0.02f
-        GlassMaterialStyle.PRISM -> 0.02f
-        GlassMaterialStyle.SMOKED_CRYSTAL -> 0.10f
+        GlassMaterialStyle.CLEAR_LENS -> -0.06f
+        GlassMaterialStyle.AURORA_VEIL -> -0.04f
+        GlassMaterialStyle.PRISM -> -0.01f
+        GlassMaterialStyle.SMOKED_CRYSTAL -> 0.08f
     }
 
     val tierBase = when (tier) {
-        GlassTier.HERO -> if (isDark) 0.62f + density * 0.22f else 0.72f + density * 0.18f
+        GlassTier.HERO -> if (isDark) 0.54f + density * 0.24f else 0.68f + density * 0.20f
         GlassTier.ELEVATED -> {
             if (crossWindowBlurActive) {
-                // Authentic translucent surface over live system window blur
-                if (isDark) 0.64f + density * 0.18f else 0.72f + density * 0.16f
+                if (isDark) 0.58f + density * 0.20f else 0.68f + density * 0.18f
             } else {
-                // Official Android fallback: higher opacity when cross-window blur is disabled
-                if (isDark) 0.82f + density * 0.12f else 0.88f + density * 0.08f
+                if (isDark) 0.80f + density * 0.14f else 0.86f + density * 0.09f
             }
         }
-        GlassTier.PILL -> if (isDark) 0.58f + density * 0.22f else 0.70f + density * 0.18f
-        GlassTier.SLIDER -> if (isDark) 0.60f + density * 0.22f else 0.70f + density * 0.18f
-        GlassTier.CARD -> if (isDark) 0.62f + density * 0.22f else 0.72f + density * 0.18f
+        GlassTier.PILL -> if (isDark) 0.50f + density * 0.24f else 0.66f + density * 0.20f
+        GlassTier.SLIDER -> if (isDark) 0.54f + density * 0.24f else 0.68f + density * 0.18f
+        GlassTier.CARD -> if (isDark) 0.54f + density * 0.24f else 0.68f + density * 0.20f
     }
 
-    val alpha = (tierBase + styleDelta).coerceIn(0.50f, 0.95f)
+    val alpha = (tierBase + styleDelta).coerceIn(0.42f, 0.94f)
     return fallbackColor.copy(alpha = alpha)
 }
 
 /**
- * Official Material 3 hairline translucent surface border (clipped natively to Card/Surface shape).
+ * Refined frosted glass border with crisp luminous top specular edge and subtle bottom grounding.
  */
 @Composable
 fun glassBorderStroke(
-    width: Dp = 0.85.dp,
+    width: Dp = 0.95.dp,
     tier: GlassTier = GlassTier.CARD,
 ): BorderStroke? {
     val cfg = LocalGlassDesign.current
@@ -286,30 +285,35 @@ fun glassBorderStroke(
     val isDark = cs.surface.luminance() < 0.45f
 
     val effectiveWidth = when (tier) {
-        GlassTier.HERO -> width + 0.15.dp
-        GlassTier.ELEVATED -> width + 0.05.dp
+        GlassTier.HERO -> width + 0.20.dp
+        GlassTier.ELEVATED -> width + 0.10.dp
         GlassTier.CARD -> width
-        GlassTier.PILL -> 0.75.dp
-        GlassTier.SLIDER -> 0.85.dp
+        GlassTier.PILL -> 0.80.dp
+        GlassTier.SLIDER -> 0.90.dp
     }
 
-    val rimColor = when (cfg.style) {
-        GlassMaterialStyle.CLEAR_LENS -> if (isDark) Color.White else cs.outline
-        GlassMaterialStyle.SMOKED_CRYSTAL -> cs.outlineVariant
+    val topRimColor = when (cfg.style) {
+        GlassMaterialStyle.CLEAR_LENS -> if (isDark) Color.White else Color.White
+        GlassMaterialStyle.SMOKED_CRYSTAL -> if (isDark) Color.White.copy(alpha = 0.82f) else cs.outline
         GlassMaterialStyle.AURORA_VEIL -> cs.primary
-        GlassMaterialStyle.PRISM -> cs.secondary
+        GlassMaterialStyle.PRISM -> cs.tertiary
+    }
+    val midRimColor = when (cfg.style) {
+        GlassMaterialStyle.AURORA_VEIL -> cs.secondary
+        GlassMaterialStyle.PRISM -> cs.primary
+        else -> cs.outlineVariant
     }
 
-    val topAlpha = (if (isDark) 0.22f else 0.34f) * (0.35f + strength * 0.65f)
-    val bottomAlpha = (if (isDark) 0.08f else 0.14f) * (0.35f + strength * 0.65f)
+    val topAlpha = (if (isDark) 0.34f else 0.62f) * (0.35f + strength * 0.65f)
+    val midAlpha = (if (isDark) 0.12f else 0.24f) * (0.35f + strength * 0.65f)
+    val bottomAlpha = (if (isDark) 0.08f else 0.18f) * (0.35f + strength * 0.65f)
 
     return BorderStroke(
         width = effectiveWidth,
         brush = Brush.verticalGradient(
-            colors = listOf(
-                rimColor.copy(alpha = topAlpha),
-                cs.outlineVariant.copy(alpha = bottomAlpha),
-            ),
+            0.0f to topRimColor.copy(alpha = topAlpha),
+            0.35f to midRimColor.copy(alpha = midAlpha),
+            1.0f to cs.outlineVariant.copy(alpha = bottomAlpha),
         ),
     )
 }
@@ -350,18 +354,18 @@ fun glassFilterChipBorder(selected: Boolean): BorderStroke? {
     return BorderStroke(
         width = if (selected) 1.dp else 0.75.dp,
         color = if (selected) {
-            cs.primary.copy(alpha = (if (isDark) 0.40f else 0.46f) * strength)
+            cs.primary.copy(alpha = (if (isDark) 0.48f else 0.54f) * strength)
         } else {
-            cs.outlineVariant.copy(alpha = (if (isDark) 0.36f else 0.50f) * strength)
+            cs.outlineVariant.copy(alpha = (if (isDark) 0.42f else 0.54f) * strength)
         },
     )
 }
 
 /**
- * Zero-lag Material 3 translucent surface modifier:
- * - Uses `drawWithCache` so brushes are allocated once per layout size change.
- * - Strictly clipped to `RoundedCornerShape(cornerRadius)`.
- * - Clean subtle top-down tonal light wash with optional opt-in tilt specular.
+ * Zero-lag frosted glass surface modifier:
+ * - Uses `drawWithCache` so all gradients are allocated once per layout size change.
+ * - Renders a clean top specular reflection + subtle multi-stop frosted depth wash.
+ * - Supports optional opt-in tilt specular without triggering recomposition.
  */
 @Composable
 fun Modifier.glassSurfaceEffect(
@@ -377,9 +381,9 @@ fun Modifier.glassSurfaceEffect(
     val tiltState = LocalGlassTiltState.current
 
     val tierScale = when (tier) {
-        GlassTier.HERO -> 1.08f
-        GlassTier.ELEVATED -> 1.04f
-        GlassTier.CARD -> 0.94f
+        GlassTier.HERO -> 1.12f
+        GlassTier.ELEVATED -> 1.06f
+        GlassTier.CARD -> 0.96f
         GlassTier.PILL -> 0.86f
         GlassTier.SLIDER -> 0.88f
     }
@@ -389,35 +393,58 @@ fun Modifier.glassSurfaceEffect(
         .drawWithCache {
             val topTint = when (config.style) {
                 GlassMaterialStyle.CLEAR_LENS -> Color.White.copy(
-                    alpha = (if (isDark) 0.055f else 0.18f) * (0.35f + highlight * 0.65f) * tierScale,
+                    alpha = (if (isDark) 0.11f else 0.34f) * (0.35f + highlight * 0.65f) * tierScale,
                 )
                 GlassMaterialStyle.SMOKED_CRYSTAL -> Color.White.copy(
-                    alpha = (if (isDark) 0.038f else 0.12f) * tierScale,
+                    alpha = (if (isDark) 0.07f else 0.20f) * tierScale,
                 )
                 GlassMaterialStyle.AURORA_VEIL -> cs.primary.copy(
-                    alpha = (if (isDark) 0.085f else 0.075f) * tierScale,
+                    alpha = (if (isDark) 0.13f else 0.11f) * tierScale,
                 )
-                GlassMaterialStyle.PRISM -> cs.secondary.copy(
-                    alpha = (if (isDark) 0.075f else 0.068f) * tierScale,
+                GlassMaterialStyle.PRISM -> cs.tertiary.copy(
+                    alpha = (if (isDark) 0.11f else 0.10f) * tierScale,
                 )
             }
-            val bottomTint = when (config.style) {
-                GlassMaterialStyle.SMOKED_CRYSTAL -> Color.Black.copy(alpha = if (isDark) 0.12f else 0.03f)
-                GlassMaterialStyle.AURORA_VEIL -> cs.tertiary.copy(alpha = (if (isDark) 0.055f else 0.045f) * tierScale)
+            val midTint = when (config.style) {
+                GlassMaterialStyle.PRISM -> cs.primary.copy(alpha = (if (isDark) 0.045f else 0.04f) * tierScale)
+                GlassMaterialStyle.AURORA_VEIL -> cs.secondary.copy(alpha = (if (isDark) 0.04f else 0.03f) * tierScale)
                 else -> Color.Transparent
             }
+            val bottomTint = when (config.style) {
+                GlassMaterialStyle.SMOKED_CRYSTAL -> Color.Black.copy(alpha = if (isDark) 0.18f else 0.05f)
+                GlassMaterialStyle.AURORA_VEIL -> cs.tertiary.copy(alpha = (if (isDark) 0.07f else 0.05f) * tierScale)
+                GlassMaterialStyle.PRISM -> cs.secondary.copy(alpha = (if (isDark) 0.06f else 0.045f) * tierScale)
+                GlassMaterialStyle.CLEAR_LENS -> Color.Black.copy(alpha = if (isDark) 0.08f else 0.025f)
+            }
+            val h = size.height.coerceAtLeast(1f)
             val staticSheenBrush = Brush.verticalGradient(
-                colors = listOf(topTint, Color.Transparent, bottomTint),
+                0.0f to topTint,
+                0.24f to midTint,
+                0.68f to Color.Transparent,
+                1.0f to bottomTint,
                 startY = 0f,
-                endY = size.height.coerceAtLeast(1f),
+                endY = h,
             )
-            val specularAlpha = ((if (isDark) 0.09f else 0.24f) * highlight * tierScale).coerceAtMost(0.26f)
+            // Crisp top-edge inner reflection band for authentic frosted lens depth
+            val topEdgeHighlight = Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = (if (isDark) 0.14f else 0.36f) * highlight * tierScale),
+                1.0f to Color.Transparent,
+                startY = 0f,
+                endY = (h * 0.12f).coerceIn(2f, 22f),
+            )
+            val specularAlpha = ((if (isDark) 0.11f else 0.28f) * highlight * tierScale).coerceAtMost(0.30f)
 
             onDrawWithContent {
                 drawContent()
                 if (size.width <= 1f || size.height <= 1f) return@onDrawWithContent
 
                 drawRect(brush = staticSheenBrush)
+                if (highlight > 0.04f) {
+                    drawRect(
+                        brush = topEdgeHighlight,
+                        size = size.copy(height = (size.height * 0.12f).coerceIn(2f, 22f)),
+                    )
+                }
 
                 if (config.tiltSpecular && highlight > 0.04f && tier != GlassTier.SLIDER) {
                     val tilt = tiltState.offset

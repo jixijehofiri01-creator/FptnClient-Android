@@ -2,6 +2,7 @@ package com.example.core.ui.effects
 
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -18,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,6 +43,8 @@ import androidx.core.view.ViewCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.core.ui.theme.LocalReducedMotion
+import com.example.domain.model.CountryFlagResolver
 import com.example.domain.model.GlowBarMode
 import com.example.domain.model.VpnConnectionState
 import kotlinx.coroutines.delay
@@ -52,36 +56,41 @@ private val GlowColorEase = CubicBezierEasing(0.22f, 0.61f, 0.36f, 1.0f)
 private val PulseEase = CubicBezierEasing(0.16f, 0.84f, 0.28f, 1.0f)
 
 /**
- * Lifecycle-gated low-overhead phase ticker [0..2π]:
- * - Drives gentle ambient mist drift at ~20 FPS (50ms) inside an isolated RenderNode so GPU
- *   utilization stays near zero and foreground scrolling stays locked at 120 FPS.
- * - Pauses completely (0% GPU/CPU) whenever the screen leaves RESUMED or screen turns off.
+ * Lifecycle-gated continuous elapsed-seconds clock (strictly monotonic Double, NEVER wraps modulo 2π).
+ *
+ * Why unbounded monotonic time matters:
+ * Each ambient mist plume oscillates at a slightly different irrational/non-integer frequency
+ * (e.g., 1.0x, 0.83x, 0.71x, 1.13x) so the organic pattern never looks mechanical. Wrapping a
+ * shared phase at 2π caused the non-integer harmonics to jump instantaneously on every cycle seam.
+ * Monotonic elapsed seconds guarantees C∞ continuity with zero jumps or resets forever, while
+ * pausing completely (0% CPU/GPU) whenever the screen leaves RESUMED or reduced motion is enabled.
  */
 @Composable
-private fun rememberLifecycleGatedPhaseState(
-    durationMs: Int,
+private fun rememberLifecycleGatedElapsedSeconds(
     label: String,
-    frameIntervalMs: Long = 50L,
-): State<Float> {
+    frameIntervalMs: Long = 33L,
+    paused: Boolean = false,
+): State<Double> {
     val lifecycleOwner = LocalLifecycleOwner.current
-    val phaseState = remember(label) { mutableFloatStateOf(0f) }
-    val safeDuration = durationMs.coerceAtLeast(2_000)
-    LaunchedEffect(lifecycleOwner, safeDuration, frameIntervalMs) {
-        val twoPi = (2.0 * PI).toFloat()
-        val step = twoPi * (frameIntervalMs.toFloat() / safeDuration.toFloat())
+    val elapsedSeconds = remember(label) { mutableDoubleStateOf(0.0) }
+    LaunchedEffect(lifecycleOwner, frameIntervalMs, paused) {
+        if (paused) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var lastUptimeMs = SystemClock.uptimeMillis()
             while (true) {
                 delay(frameIntervalMs)
-                val next = phaseState.floatValue + step
-                phaseState.floatValue = if (next >= twoPi) next - twoPi else next
+                val nowMs = SystemClock.uptimeMillis()
+                val deltaSec = ((nowMs - lastUptimeMs).coerceIn(1L, 120L)) / 1000.0
+                lastUptimeMs = nowMs
+                elapsedSeconds.doubleValue += deltaSec
             }
         }
     }
-    return phaseState
+    return elapsedSeconds
 }
 
 /**
- * Hardware detection helper for Google Pixel devices and display cutouts.
+ * Hardware helper for device display capabilities and cutout inspection.
  */
 object DeviceGlowCapabilities {
     fun isGooglePixel(): Boolean {
@@ -117,7 +126,7 @@ object DeviceGlowCapabilities {
     fun isBottomAuroraActive(mode: GlowBarMode): Boolean = mode != GlowBarMode.OFF
 }
 
-private data class GlowPalette(
+internal data class GlowPalette(
     val a: Color,
     val b: Color,
     val c: Color,
@@ -131,36 +140,165 @@ private val SoftAuroraMint = Color(0xFF4EBA87)
 private val SoftAuroraAmber = Color(0xFFF2B649)
 private val SoftAuroraCoral = Color(0xFFE66B63)
 
+/**
+ * Resolves a tasteful, softly harmonized 4-color bottom glow palette derived from the connected
+ * server's country flag. High-contrast flag primaries are gently blended with [surfaceColor] so
+ * the bottom edge stays understated and never glares in light or dark themes.
+ */
+internal fun resolveFlagGlowPalette(
+    countryCode: String?,
+    surfaceColor: Color,
+    fallbackPrimary: Color = SoftAuroraMint,
+    fallbackSecondary: Color = SoftAuroraCyan,
+    fallbackTertiary: Color = SoftAuroraBlue,
+): GlowPalette {
+    val isDark = surfaceColor.luminance() < 0.45f
+    val softWhite = if (isDark) Color(0xFFCBD5E4) else Color(0xFF9FB4CC)
+    val softBlack = if (isDark) Color(0xFF475061) else Color(0xFF3E4756)
+
+    val raw: GlowPalette = when (countryCode?.trim()?.uppercase()) {
+        "DE" -> GlowPalette(softBlack, Color(0xFFD64545), Color(0xFFE6B84C), Color(0xFFD69E3B))
+        "NL" -> GlowPalette(Color(0xFFC9444B), softWhite, Color(0xFF3B66B8), Color(0xFF4E7AC7))
+        "FI" -> GlowPalette(softWhite, Color(0xFF2E5EA8), softWhite, Color(0xFF3E72C2))
+        "US" -> GlowPalette(Color(0xFFC84A54), softWhite, Color(0xFF3C5396), Color(0xFFB84C5C))
+        "GB", "UK" -> GlowPalette(Color(0xFF344E9A), softWhite, Color(0xFFC9434F), Color(0xFF4665B5))
+        "FR" -> GlowPalette(Color(0xFF3357A6), softWhite, Color(0xFFD24A52), Color(0xFF486CBE))
+        "SE" -> GlowPalette(Color(0xFF2E73B8), Color(0xFFE8C14F), Color(0xFF347CC2), Color(0xFFDDB342))
+        "CH" -> GlowPalette(Color(0xFFD44747), softWhite, Color(0xFFC94B4B), Color(0xFFE07676))
+        "JP" -> GlowPalette(softWhite, Color(0xFFD24858), softWhite, Color(0xFFC95C6B))
+        "PL" -> GlowPalette(softWhite, softWhite, Color(0xFFD44B5F), Color(0xFFC45567))
+        "TR" -> GlowPalette(Color(0xFFD64249), softWhite, Color(0xFFC93E47), Color(0xFFDF686E))
+        "CA" -> GlowPalette(Color(0xFFD6454A), softWhite, Color(0xFFD6454A), Color(0xFFE06E72))
+        "SG" -> GlowPalette(Color(0xFFD94A54), softWhite, Color(0xFFCC4B55), softWhite)
+        "UA" -> GlowPalette(Color(0xFF3D82D4), Color(0xFF5495E0), Color(0xFFE8C54F), Color(0xFFDFB843))
+        "ES" -> GlowPalette(Color(0xFFC84245), Color(0xFFE8BE4A), Color(0xFFE0B243), Color(0xFFC84245))
+        "IT" -> GlowPalette(Color(0xFF3A9E65), softWhite, Color(0xFFD24A52), Color(0xFF46A870))
+        "AT" -> GlowPalette(Color(0xFFD64A52), softWhite, Color(0xFFD64A52), Color(0xFFC9585F))
+        "CZ" -> GlowPalette(Color(0xFF345FA8), softWhite, Color(0xFFD24A50), Color(0xFF4670B8))
+        "NO" -> GlowPalette(Color(0xFFC9434F), Color(0xFF335699), softWhite, Color(0xFFC9434F))
+        "KZ" -> GlowPalette(Color(0xFF3CAFD4), Color(0xFFE8C354), Color(0xFF48B9DC), Color(0xFFDAB649))
+        "LT" -> GlowPalette(Color(0xFFE8BE4B), Color(0xFF3C8A58), Color(0xFFC9484E), Color(0xFFDAB248))
+        "LV" -> GlowPalette(Color(0xFFA63A48), softWhite, Color(0xFFA63A48), Color(0xFFBA515E))
+        "EE" -> GlowPalette(Color(0xFF3D85C6), softBlack, softWhite, Color(0xFF5094D1))
+        "RO", "MD" -> GlowPalette(Color(0xFF3459A8), Color(0xFFE8C24F), Color(0xFFC9444B), Color(0xFF4669B8))
+        "BG" -> GlowPalette(softWhite, Color(0xFF3A9463), Color(0xFFD04A4E), Color(0xFF48A070))
+        "HK" -> GlowPalette(Color(0xFFD14552), Color(0xFFE3A4AC), Color(0xFFC83E4B), Color(0xFFDE707B))
+        "KR" -> GlowPalette(softWhite, Color(0xFFD14A58), Color(0xFF3A61AD), softWhite)
+        "AU", "NZ" -> GlowPalette(Color(0xFF304B96), Color(0xFFC9434F), softWhite, Color(0xFF4562B0))
+        "BR" -> GlowPalette(Color(0xFF399E5C), Color(0xFFEAC74E), Color(0xFF3459A8), Color(0xFF48AA6A))
+        "IN" -> GlowPalette(Color(0xFFE89346), softWhite, Color(0xFF3A9454), Color(0xFF3B5A9E))
+        "IL" -> GlowPalette(softWhite, Color(0xFF3B6EC2), softWhite, Color(0xFF4F80D1))
+        "AE" -> GlowPalette(Color(0xFFC9444A), Color(0xFF3B965D), softWhite, softBlack)
+        "RS" -> GlowPalette(Color(0xFFC9484E), Color(0xFF3A5DA8), softWhite, Color(0xFFBA4E56))
+        "HU" -> GlowPalette(Color(0xFFC9484E), softWhite, Color(0xFF438C5C), Color(0xFF509A6A))
+        "RU", "SK", "SI" -> GlowPalette(softWhite, Color(0xFF3B6CC2), Color(0xFFD24A4F), Color(0xFF4E7DD1))
+        "BE" -> GlowPalette(softBlack, Color(0xFFE8C24E), Color(0xFFD24A50), Color(0xFFDFB545))
+        "IE" -> GlowPalette(Color(0xFF3C9B64), softWhite, Color(0xFFE69148), Color(0xFF49A871))
+        "PT" -> GlowPalette(Color(0xFF348450), Color(0xFFC9444A), Color(0xFFE3B94C), Color(0xFF3F945C))
+        "GR" -> GlowPalette(Color(0xFF3B78C4), softWhite, Color(0xFF4E8AD4), Color(0xFF3B78C4))
+        "HR" -> GlowPalette(Color(0xFFD1484E), softWhite, Color(0xFF3A62B0), Color(0xFFC95058))
+        "LU" -> GlowPalette(Color(0xFFD64B52), softWhite, Color(0xFF49A5DC), Color(0xFF5CB2E6))
+        "IS" -> GlowPalette(Color(0xFF325DA8), softWhite, Color(0xFFD44A54), Color(0xFF436EB8))
+        "CY" -> GlowPalette(softWhite, Color(0xFFD88842), Color(0xFF5E8A54), softWhite)
+        "AL" -> GlowPalette(Color(0xFFC93D45), softBlack, Color(0xFFC93D45), Color(0xFFB33840))
+        "GE" -> GlowPalette(softWhite, Color(0xFFD4444A), softWhite, Color(0xFFDC646A))
+        "AM" -> GlowPalette(Color(0xFFD1444A), Color(0xFF355EA8), Color(0xFFE69B42), Color(0xFF456EB8))
+        "BY" -> GlowPalette(Color(0xFFC9444E), Color(0xFF3D9660), softWhite, Color(0xFFC9444E))
+        "DK" -> GlowPalette(Color(0xFFC93F4A), softWhite, Color(0xFFC93F4A), Color(0xFFDC656E))
+        "MX" -> GlowPalette(Color(0xFF36915B), softWhite, Color(0xFFC9454E), Color(0xFF429E68))
+        "AR" -> GlowPalette(Color(0xFF69B2E6), softWhite, Color(0xFFE5BD52), Color(0xFF69B2E6))
+        "CL" -> GlowPalette(Color(0xFF365FA8), softWhite, Color(0xFFD1494F), Color(0xFFC8545C))
+        "CO" -> GlowPalette(Color(0xFFE8C148), Color(0xFF355CA8), Color(0xFFC9434B), Color(0xFFDDB642))
+        "TW" -> GlowPalette(Color(0xFFD1444C), Color(0xFF344E96), softWhite, Color(0xFFC84D56))
+        "TH" -> GlowPalette(Color(0xFFC9444E), softWhite, Color(0xFF384D8C), Color(0xFFC9444E))
+        "VN" -> GlowPalette(Color(0xFFD14248), Color(0xFFEAC248), Color(0xFFC93E45), Color(0xFFDFB642))
+        "ID" -> GlowPalette(Color(0xFFD4454B), softWhite, Color(0xFFC94D54), softWhite)
+        "MY" -> GlowPalette(Color(0xFFD1454E), softWhite, Color(0xFF344E94), Color(0xFFE5BE4E))
+        "ZA" -> GlowPalette(Color(0xFF3A9460), Color(0xFFE5BE4B), Color(0xFFC9484E), Color(0xFF3A5CA8))
+        CountryFlagResolver.CODE_PIRATE -> GlowPalette(
+            softBlack,
+            Color(0xFFB4BDC9),
+            Color(0xFFB84550),
+            Color(0xFF5D6778),
+        )
+        else -> GlowPalette(
+            a = lerp(SoftAuroraMint, fallbackTertiary, 0.28f),
+            b = lerp(SoftAuroraCyan, fallbackPrimary, 0.25f),
+            c = lerp(SoftAuroraBlue, fallbackPrimary, 0.30f),
+            d = lerp(SoftAuroraMint, fallbackSecondary, 0.28f),
+        )
+    }
+
+    // Soften slightly toward surface so the ambient bottom tint feels refined and never garish
+    val soften = if (isDark) 0.14f else 0.18f
+    return GlowPalette(
+        a = lerp(raw.a, surfaceColor, soften),
+        b = lerp(raw.b, surfaceColor, soften),
+        c = lerp(raw.c, surfaceColor, soften),
+        d = lerp(raw.d, surfaceColor, soften),
+    )
+}
+
 @Composable
 private fun rememberGlowPalette(
     reactToVpn: Boolean,
     connectionState: VpnConnectionState?,
+    overrideCountryCode: String? = null,
 ): GlowPalette {
     val cs = MaterialTheme.colorScheme
-    val target = remember(cs.primary, cs.secondary, cs.tertiary, cs.error, reactToVpn, connectionState) {
-        if (!reactToVpn || connectionState == null) {
-            // Soft diffused Welcome-screen aurora palette harmonized gently with the active M3 theme
+    val connectedCountryCode = overrideCountryCode
+        ?: when (connectionState) {
+            is VpnConnectionState.Connected -> connectionState.server.countryCode
+            is VpnConnectionState.SwitchingServer -> connectionState.toServer.countryCode
+            else -> null
+        }
+
+    val target = remember(
+        cs.primary,
+        cs.secondary,
+        cs.tertiary,
+        cs.error,
+        cs.surface,
+        reactToVpn,
+        connectionState,
+        connectedCountryCode,
+    ) {
+        if (!reactToVpn || (connectionState == null && overrideCountryCode == null)) {
             GlowPalette(
-                a = lerp(SoftAuroraBlue, cs.primary, 0.30f),
-                b = lerp(SoftAuroraViolet, cs.tertiary, 0.30f),
-                c = lerp(SoftAuroraCyan, cs.secondary, 0.28f),
-                d = lerp(SoftAuroraMint, cs.primary, 0.30f),
+                a = lerp(SoftAuroraBlue, cs.primary, 0.34f),
+                b = lerp(SoftAuroraViolet, cs.tertiary, 0.34f),
+                c = lerp(SoftAuroraCyan, cs.secondary, 0.32f),
+                d = lerp(SoftAuroraMint, cs.primary, 0.34f),
+            )
+        } else if (overrideCountryCode != null) {
+            resolveFlagGlowPalette(
+                countryCode = overrideCountryCode,
+                surfaceColor = cs.surface,
+                fallbackPrimary = cs.primary,
+                fallbackSecondary = cs.secondary,
+                fallbackTertiary = cs.tertiary,
             )
         } else {
             when (connectionState) {
-                is VpnConnectionState.Connected -> GlowPalette(
-                    a = lerp(SoftAuroraMint, cs.tertiary, 0.28f),
-                    b = lerp(SoftAuroraCyan, cs.primary, 0.25f),
-                    c = lerp(SoftAuroraBlue, cs.primary, 0.30f),
-                    d = lerp(SoftAuroraMint, cs.secondary, 0.28f),
+                is VpnConnectionState.Connected -> resolveFlagGlowPalette(
+                    countryCode = connectedCountryCode,
+                    surfaceColor = cs.surface,
+                    fallbackPrimary = cs.primary,
+                    fallbackSecondary = cs.secondary,
+                    fallbackTertiary = cs.tertiary,
                 )
-                is VpnConnectionState.Connecting,
-                is VpnConnectionState.SwitchingServer,
-                -> GlowPalette(
+                is VpnConnectionState.SwitchingServer -> resolveFlagGlowPalette(
+                    countryCode = connectedCountryCode,
+                    surfaceColor = cs.surface,
+                    fallbackPrimary = cs.primary,
+                    fallbackSecondary = cs.secondary,
+                    fallbackTertiary = cs.tertiary,
+                )
+                is VpnConnectionState.Connecting -> GlowPalette(
                     a = SoftAuroraBlue,
                     b = SoftAuroraCyan,
                     c = SoftAuroraViolet,
-                    d = lerp(SoftAuroraBlue, cs.primary, 0.25f),
+                    d = lerp(SoftAuroraBlue, cs.primary, 0.28f),
                 )
                 is VpnConnectionState.Reconnecting,
                 is VpnConnectionState.WaitingForNetwork,
@@ -178,32 +316,33 @@ private fun rememberGlowPalette(
                 )
                 is VpnConnectionState.Disconnected,
                 is VpnConnectionState.Disconnecting,
+                null,
                 -> GlowPalette(
-                    a = lerp(SoftAuroraBlue, cs.primary, 0.30f),
-                    b = lerp(SoftAuroraViolet, cs.tertiary, 0.30f),
-                    c = lerp(SoftAuroraCyan, cs.secondary, 0.28f),
-                    d = lerp(SoftAuroraMint, cs.primary, 0.30f),
+                    a = lerp(SoftAuroraBlue, cs.primary, 0.34f),
+                    b = lerp(SoftAuroraViolet, cs.tertiary, 0.34f),
+                    c = lerp(SoftAuroraCyan, cs.secondary, 0.32f),
+                    d = lerp(SoftAuroraMint, cs.primary, 0.34f),
                 )
             }
         }
     }
 
-    val animA by animateColorAsState(target.a, tween(760, easing = GlowColorEase), label = "glowA")
-    val animB by animateColorAsState(target.b, tween(760, easing = GlowColorEase), label = "glowB")
-    val animC by animateColorAsState(target.c, tween(760, easing = GlowColorEase), label = "glowC")
-    val animD by animateColorAsState(target.d, tween(760, easing = GlowColorEase), label = "glowD")
+    val animA by animateColorAsState(target.a, tween(820, easing = GlowColorEase), label = "glowA")
+    val animB by animateColorAsState(target.b, tween(820, easing = GlowColorEase), label = "glowB")
+    val animC by animateColorAsState(target.c, tween(820, easing = GlowColorEase), label = "glowC")
+    val animD by animateColorAsState(target.d, tween(820, easing = GlowColorEase), label = "glowD")
     return GlowPalette(animA, animB, animC, animD)
 }
 
 /**
  * Pure, opaque Material Design 3 backdrop matching the app's exact [MaterialTheme.colorScheme],
- * accented with a subtle top radial tint and a silky, diffused bottom aurora mist.
+ * accented with a subtle top radial tint and a gentle bottom aurora mist.
  */
 @Composable
 fun MaterialAuroraBackdrop(
     modifier: Modifier = Modifier,
-    glowIntensity: Float = 0.42f,
-    glowHeight: Dp = 220.dp,
+    glowIntensity: Float = 0.28f,
+    glowHeight: Dp = 160.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
@@ -246,9 +385,9 @@ fun MaterialAuroraBackdrop(
 }
 
 /**
- * Top-level touch-transparent soft diffused ambient glow at the bottom edge of the screen.
- * Isolated inside its own hardware RenderNode so gentle ambient mist drift and action pulses
- * produce ZERO parent invalidations and ZERO scrolling lag across every screen.
+ * Top-level touch-transparent understated ambient glow along the bottom edge of the screen.
+ * Isolated inside its own hardware RenderNode so gentle drift produces ZERO parent invalidations
+ * and ZERO scrolling lag across every screen.
  */
 @Composable
 fun AppAmbientGlowOverlay(
@@ -261,7 +400,7 @@ fun AppAmbientGlowOverlay(
 ) {
     if (mode == GlowBarMode.OFF) return
 
-    val safeIntensity = intensity.coerceIn(0.20f, 1.00f)
+    val safeIntensity = intensity.coerceIn(0.10f, 1.00f)
 
     Box(
         modifier = modifier
@@ -276,14 +415,14 @@ fun AppAmbientGlowOverlay(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(168.dp)
+                .height(96.dp)
                 .clipToBounds(),
         )
     }
 }
 
 /**
- * Kept for compatibility if referenced by tests or previews; renders a subtle pill aura.
+ * Compatibility helper rendering a subtle pill aura.
  */
 @Composable
 fun SliderTrackAuroraGlow(
@@ -298,11 +437,16 @@ fun SliderTrackAuroraGlow(
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = cs.surface.luminance() < 0.45f
+    val reducedMotion = LocalReducedMotion.current
     val palette = rememberGlowPalette(reactToVpn = reactToVpn, connectionState = connectionState)
-    val phaseState = rememberLifecycleGatedPhaseState(durationMs = 9_500, label = "sliderPillAuroraGlow")
+    val elapsedState = rememberLifecycleGatedElapsedSeconds(
+        label = "sliderPillAuroraGlow",
+        frameIntervalMs = 33L,
+        paused = reducedMotion,
+    )
 
     Canvas(modifier = modifier.graphicsLayer {}) {
-        val phase = phaseState.value
+        val phase = elapsedState.value * ((2.0 * PI) / 9.5)
         val w = size.width
         val h = size.height
         if (w <= 2f || h <= 2f) return@Canvas
@@ -313,9 +457,9 @@ fun SliderTrackAuroraGlow(
         val progress = dragProgressProvider().coerceIn(0f, 1f)
         val pillW = (w - insetX * 2f).coerceAtLeast(1f)
         val pillH = (h - insetY * 2f).coerceAtLeast(1f)
-        val shiftX = cos(phase) * pillW * 0.24f
-        val shiftY = sin(phase) * pillH * 0.28f
-        val baseAlpha = (if (isDark) 0.34f else 0.24f) * intensity.coerceIn(0.25f, 1.3f) * (1f + progress * 0.24f)
+        val shiftX = cos(phase).toFloat() * pillW * 0.24f
+        val shiftY = sin(phase).toFloat() * pillH * 0.28f
+        val baseAlpha = (if (isDark) 0.26f else 0.18f) * intensity.coerceIn(0.15f, 1.3f) * (1f + progress * 0.24f)
 
         val sweepBrush = Brush.linearGradient(
             colors = listOf(palette.a, palette.b, palette.c, palette.d, palette.a),
@@ -334,7 +478,7 @@ fun SliderTrackAuroraGlow(
                 topLeft = Offset(insetX - expand * 0.50f, insetY - expand * 0.50f),
                 size = Size(pillW + expand, pillH + expand),
                 cornerRadius = CornerRadius(cr, cr),
-                alpha = (baseAlpha * alphas[i]).coerceIn(0f, 0.54f),
+                alpha = (baseAlpha * alphas[i]).coerceIn(0f, 0.44f),
                 style = Stroke(width = strokeW),
             )
         }
@@ -342,7 +486,7 @@ fun SliderTrackAuroraGlow(
 }
 
 /**
- * Kept for API compatibility; lightweight radial halo around display cutout if ever displayed.
+ * Compatibility helper rendering a lightweight radial halo around a display cutout.
  */
 @Composable
 fun CameraCutoutAuroraGlow(
@@ -354,6 +498,7 @@ fun CameraCutoutAuroraGlow(
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = cs.surface.luminance() < 0.45f
+    val reducedMotion = LocalReducedMotion.current
     val view = LocalView.current
     val density = LocalDensity.current
 
@@ -371,13 +516,17 @@ fun CameraCutoutAuroraGlow(
     }
 
     val palette = rememberGlowPalette(reactToVpn = reactToVpn, connectionState = connectionState)
-    val phaseState = rememberLifecycleGatedPhaseState(durationMs = 12_000, label = "cameraCutoutAuroraGlow")
+    val elapsedState = rememberLifecycleGatedElapsedSeconds(
+        label = "cameraCutoutAuroraGlow",
+        frameIntervalMs = 33L,
+        paused = reducedMotion,
+    )
     val defaultCenterY = with(density) { 24.dp.toPx() }
     val defaultHalfW = with(density) { 24.dp.toPx() }
     val defaultHalfH = with(density) { 16.dp.toPx() }
 
     Canvas(modifier = modifier.graphicsLayer {}) {
-        val phase = phaseState.value
+        val phase = elapsedState.value * ((2.0 * PI) / 12.0)
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
@@ -386,9 +535,9 @@ fun CameraCutoutAuroraGlow(
         val cy = cutoutRect?.exactCenterY()?.coerceIn(10f, h * 0.55f) ?: defaultCenterY.coerceAtMost(h * 0.42f)
         val halfW = cutoutRect?.width()?.div(2f)?.coerceIn(18f, w * 0.25f) ?: defaultHalfW
         val halfH = cutoutRect?.height()?.div(2f)?.coerceIn(14f, h * 0.30f) ?: defaultHalfH
-        val alphaScale = (if (isDark) 0.26f else 0.18f) * intensity.coerceIn(0.15f, 1.20f)
-        val orbitX = cos(phase) * halfW * 0.45f
-        val orbitY = sin(phase) * halfH * 0.25f
+        val alphaScale = (if (isDark) 0.20f else 0.14f) * intensity.coerceIn(0.10f, 1.20f)
+        val orbitX = cos(phase).toFloat() * halfW * 0.45f
+        val orbitY = sin(phase).toFloat() * halfH * 0.25f
         val rMain = minOf(w * 0.42f, (h - cy).coerceAtLeast(48f))
 
         drawCircle(
@@ -421,26 +570,24 @@ fun CameraCutoutAuroraGlow(
 }
 
 /**
- * Velvety, ultra-soft diffused Bottom Aurora Mist (matching the beloved Welcome Screen aesthetic):
- * - Pure silky overlapping elliptical Gaussian mist plumes that rise gently from the bottom edge
- *   and dissolve invisibly to exact 0.0 alpha well before the top (ZERO harsh neon edge lines,
- *   ZERO white laser stripes, ZERO solid wave walls).
- * - Reacts gracefully with a soft atmospheric mist bloom expanding from `originX` on taps, tab
- *   switches, toggles, and VPN state changes (zero root recompositions).
- * - Isolated inside its own GPU `RenderNode` (`.graphicsLayer {}`) using pure hardware-accelerated
- *   radial gradients at 20 FPS idle — 5x–10x lighter than full-pixel AGSL shaders so scrolling and
- *   UI interactions stay 100% butter-smooth!
+ * Understated, seamless bottom edge ambient glow:
+ * - Uses continuous unbounded monotonic elapsed time so multi-frequency clouds NEVER jerk or
+ *   reset on any loop boundary.
+ * - Adapts softly to the connected server's country flag colors when [reactToVpn] is enabled.
+ * - Renders inside an isolated hardware RenderNode at ~30 FPS idle so list scrolling stays silky.
  */
 @Composable
 fun BottomAuroraGlow(
     modifier: Modifier = Modifier,
-    intensity: Float = 0.45f,
-    reactToVpn: Boolean = false,
+    intensity: Float = 0.26f,
+    reactToVpn: Boolean = true,
     connectionState: VpnConnectionState? = null,
     waterWaveController: WaterWaveController? = null,
+    overrideCountryCode: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val isDark = cs.surface.luminance() < 0.45f
+    val reducedMotion = LocalReducedMotion.current
 
     val isBusyTransition = reactToVpn && (
         connectionState is VpnConnectionState.Connecting ||
@@ -448,20 +595,24 @@ fun BottomAuroraGlow(
             connectionState is VpnConnectionState.Reconnecting ||
             connectionState is VpnConnectionState.WaitingForNetwork
         )
-    val durationMs = when {
-        isBusyTransition -> 5_200
-        reactToVpn && connectionState is VpnConnectionState.Connected -> 9_200
-        else -> 11_000
+    val speedRadPerSec = when {
+        isBusyTransition -> (2.0 * PI) / 6.5
+        reactToVpn && connectionState is VpnConnectionState.Connected -> (2.0 * PI) / 11.5
+        else -> (2.0 * PI) / 13.5
     }
 
-    val phaseState = rememberLifecycleGatedPhaseState(
-        durationMs = durationMs,
-        label = "softDiffusedAuroraMistPhase",
-        frameIntervalMs = 50L,
+    val elapsedState = rememberLifecycleGatedElapsedSeconds(
+        label = "seamlessBottomAuroraSeconds",
+        frameIntervalMs = 33L,
+        paused = reducedMotion,
     )
-    val palette = rememberGlowPalette(reactToVpn = reactToVpn, connectionState = connectionState)
+    val palette = rememberGlowPalette(
+        reactToVpn = reactToVpn,
+        connectionState = connectionState,
+        overrideCountryCode = overrideCountryCode,
+    )
 
-    // Soft mist bloom Animatable: runs smoothly only during the 760ms action swell, then 0 cost!
+    // Soft mist bloom Animatable: runs smoothly only during the 760ms action swell, then 0 cost
     val pulseProgressAnim = remember { Animatable(0f) }
     val pulseStrengthState = remember { mutableFloatStateOf(0f) }
     val pulseOriginState = remember { mutableFloatStateOf(0.5f) }
@@ -479,13 +630,13 @@ fun BottomAuroraGlow(
         pulseStrengthState.floatValue = 0f
     }
 
-    // Isolated hardware RenderNode: ambient mist ticks NEVER invalidate parent layouts or lists!
+    // Isolated hardware RenderNode: ambient mist ticks NEVER invalidate parent layouts or lists
     Canvas(
         modifier = modifier
             .clipToBounds()
             .graphicsLayer {},
     ) {
-        val phase = phaseState.value
+        val t = elapsedState.value * speedRadPerSec
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
@@ -505,35 +656,34 @@ fun BottomAuroraGlow(
             waterWaveController?.originXFraction ?: 0.5f
         }
 
-        // Normalize intensity smoothly around the soft Welcome Screen look (~0.40 -> airy, ~1.0 -> rich yet soft)
-        val normIntensity = (0.35f + intensity.coerceIn(0.15f, 1.25f) * 0.72f).coerceIn(0.30f, 1.20f)
-        val baseMistAlpha = (if (isDark) 0.27f else 0.21f) * normIntensity * (1f + effectiveEnergy * 0.32f)
-        val breathe = 1f + 0.06f * sin(phase * 1.0f)
+        // Refined, understated luminance curve so default ~26% is a subtle edge tint, never glaring
+        val normIntensity = (0.24f + intensity.coerceIn(0.10f, 1.00f) * 0.66f).coerceIn(0.24f, 0.92f)
+        val baseMistAlpha = (if (isDark) 0.175f else 0.135f) * normIntensity * (1f + effectiveEnergy * 0.28f)
+        val breathe = 1f + 0.045f * sin(t * 0.80).toFloat()
 
-        // Vertical stretch ratio keeps the elliptical mist wide and silky while guaranteeing
-        // every radial plume reaches exact 0.0 alpha strictly below the top edge of the canvas.
-        val mistRadiusY = (h * (0.90f + effectiveEnergy * 0.08f) * breathe).coerceAtMost(h * 0.98f)
-        val anchorY = h * 1.04f
+        val mistRadiusY = (h * (0.86f + effectiveEnergy * 0.08f) * breathe).coerceAtMost(h * 0.96f)
+        val anchorY = h * 1.08f
 
-        // 4 lazily drifting overlapping elliptical mist clouds (zero hard lines, pure Gaussian feathering)
-        val drift1 = sin(phase) * 0.12f
-        val drift2 = cos(phase * 0.85f + 1.1f) * 0.14f
-        val drift3 = sin(phase * 0.75f + 2.4f) * 0.13f
-        val drift4 = cos(phase * 1.15f + 3.8f) * 0.11f
+        // Smooth unbounded trigonometric drift (C∞ continuous, zero loop seams ever)
+        val drift1 = sin(t * 1.00).toFloat() * 0.11f
+        val drift2 = cos(t * 0.83 + 1.1).toFloat() * 0.12f
+        val drift3 = sin(t * 0.71 + 2.4).toFloat() * 0.11f
+        val drift4 = cos(t * 1.13 + 3.8).toFloat() * 0.10f
 
         val centersX = floatArrayOf(
-            w * (0.18f + drift1),
-            w * (0.44f + drift2),
-            w * (0.72f + drift3),
+            w * (0.16f + drift1),
+            w * (0.42f + drift2),
+            w * (0.68f + drift3),
             w * (0.88f + drift4),
         )
         val colors = arrayOf(palette.a, palette.b, palette.c, palette.d)
-        val weights = floatArrayOf(0.92f, 1.00f, 0.95f, 0.82f)
-        val stretchX = (w * 0.44f / mistRadiusY.coerceAtLeast(1f)).coerceIn(1.15f, 3.4f)
+        val weights = floatArrayOf(0.90f, 1.00f, 0.94f, 0.84f)
+        val stretchX = (w * 0.42f / mistRadiusY.coerceAtLeast(1f)).coerceIn(1.15f, 3.2f)
+        val maxCap = if (isDark) 0.22f else 0.17f
 
         for (i in 0 until 4) {
-            val peakA = (baseMistAlpha * weights[i]).coerceIn(0f, if (isDark) 0.36f else 0.28f)
-            if (peakA <= 0.004f) continue
+            val peakA = (baseMistAlpha * weights[i]).coerceIn(0f, maxCap)
+            if (peakA <= 0.003f) continue
             val center = Offset(centersX[i], anchorY)
             val col = colors[i]
             scale(scaleX = stretchX, scaleY = 1.0f, pivot = center) {
@@ -541,9 +691,9 @@ fun BottomAuroraGlow(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
                             0.00f to col.copy(alpha = peakA),
-                            0.28f to col.copy(alpha = peakA * 0.62f),
-                            0.58f to col.copy(alpha = peakA * 0.22f),
-                            0.82f to col.copy(alpha = peakA * 0.05f),
+                            0.30f to col.copy(alpha = peakA * 0.56f),
+                            0.60f to col.copy(alpha = peakA * 0.18f),
+                            0.84f to col.copy(alpha = peakA * 0.04f),
                             1.00f to Color.Transparent,
                         ),
                         center = center,
@@ -555,21 +705,21 @@ fun BottomAuroraGlow(
             }
         }
 
-        // Gentle atmospheric mist swell centered on user action X (soft pastel bloom, zero harsh white flash)
+        // Gentle atmospheric mist swell centered on user action X
         if (effectiveEnergy > 0.015f) {
-            val pulseCenter = Offset(w * originX, h * 1.02f)
+            val pulseCenter = Offset(w * originX, h * 1.04f)
             val pulseCol = lerp(palette.b, palette.c, 0.5f)
-            val pulseAlpha = (effectiveEnergy * (if (isDark) 0.24f else 0.18f) * normIntensity)
-                .coerceIn(0f, if (isDark) 0.34f else 0.26f)
-            val pulseR = (h * (0.86f + localP * 0.12f)).coerceAtMost(h * 0.98f)
-            val pulseStretchX = (w * (0.30f + localP * 0.24f) / pulseR.coerceAtLeast(1f)).coerceIn(1.1f, 3.6f)
+            val pulseAlpha = (effectiveEnergy * (if (isDark) 0.17f else 0.13f) * normIntensity)
+                .coerceIn(0f, if (isDark) 0.24f else 0.18f)
+            val pulseR = (h * (0.82f + localP * 0.12f)).coerceAtMost(h * 0.96f)
+            val pulseStretchX = (w * (0.28f + localP * 0.22f) / pulseR.coerceAtLeast(1f)).coerceIn(1.1f, 3.4f)
             scale(scaleX = pulseStretchX, scaleY = 1.0f, pivot = pulseCenter) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colorStops = arrayOf(
                             0.00f to pulseCol.copy(alpha = pulseAlpha),
-                            0.35f to pulseCol.copy(alpha = pulseAlpha * 0.50f),
-                            0.72f to palette.a.copy(alpha = pulseAlpha * 0.14f),
+                            0.35f to pulseCol.copy(alpha = pulseAlpha * 0.46f),
+                            0.72f to palette.a.copy(alpha = pulseAlpha * 0.12f),
                             1.00f to Color.Transparent,
                         ),
                         center = pulseCenter,

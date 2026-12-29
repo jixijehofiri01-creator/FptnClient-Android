@@ -1556,16 +1556,16 @@ fun WavingCountryFlagBackdrop(
             var registered = false
             fun registerSensors() {
                 if (registered || sensorManager == null) return
-                // 50_000 us (20 Hz) gives silky cloth spring inertia at 1/3 the IMU wakeup cost of SENSOR_DELAY_UI
-                val samplingUs = 50_000
+                // 60_000 us (~16 Hz) + hardware FIFO batching cuts IMU wakeup battery draw significantly
+                val samplingUs = 60_000
                 if (gravSensor != null) {
                     runCatching {
-                        sensorManager.registerListener(listener, gravSensor, samplingUs)
+                        sensorManager.registerListener(listener, gravSensor, samplingUs, samplingUs)
                     }
                 }
-                if (accelSensor != null) {
+                if (accelSensor != null && physicsIntensity > 0.35f) {
                     runCatching {
-                        sensorManager.registerListener(listener, accelSensor, samplingUs)
+                        sensorManager.registerListener(listener, accelSensor, samplingUs, samplingUs)
                     }
                 }
                 registered = true
