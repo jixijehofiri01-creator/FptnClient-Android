@@ -202,14 +202,14 @@ class MultiServerRoutingEngineTest {
         val original = listOf(
             ServerRoutingRule(
                 id = "r1",
-                name = "Work Services",
+                name = "Cloud Services",
                 targetServerId = 101L,
                 targetServerLabel = "USA-1",
                 enabled = true,
                 includeRelatedDomains = true,
                 domains = setOf("github.com", "maps.google.com"),
                 excludedDomains = setOf("drive.google.com"),
-                appPackages = setOf("com.github.android"),
+                appPackages = setOf("com.discord"),
                 excludedAppPackages = setOf("com.android.chrome"),
             ),
         )

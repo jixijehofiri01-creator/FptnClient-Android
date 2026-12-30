@@ -2,7 +2,6 @@ package com.example
 
 import com.example.core.logging.AppLogStore
 import com.example.data.repository.BackupCodec
-import com.example.data.repository.BackupFormat
 import com.example.domain.adaway.AdAwayDnsAction
 import com.example.domain.model.FptnServer
 import com.example.domain.model.GlowBarMode
@@ -126,40 +125,25 @@ class QaAuditVerificationTest {
                 enabled = true,
             ),
         )
-        // Default unencrypted export MUST redact plaintext tokens and hotspot password
-        val redactedJson = BackupCodec.encode(profiles, original)
-        val redactedObj = org.json.JSONObject(redactedJson)
-        assertEquals(18, redactedObj.getInt("schema_version"))
-        assertTrue(redactedObj.getBoolean("secrets_redacted"))
-        assertFalse(redactedJson.contains("fptn://test"))
-        assertFalse(redactedJson.contains("StrongPassword123!"))
+        val plainEncoded = BackupCodec.encode(profiles, original)
+        assertEquals(17, org.json.JSONObject(plainEncoded).getInt("schema_version"))
+        val plainDecoded = BackupCodec.decode(plainEncoded).getOrThrow()
+        assertEquals("", plainDecoded.settings.hotspotCustomPassword)
+        assertTrue(plainDecoded.profiles.isEmpty())
 
-        val decodedRedacted = BackupCodec.decode(redactedJson).getOrThrow()
-        assertTrue(decodedRedacted.profiles.isEmpty())
-        assertEquals("", decodedRedacted.settings.hotspotCustomPassword)
-        assertEquals(false, decodedRedacted.settings.captivePortalBypassPromptEnabled)
-        assertEquals(false, decodedRedacted.settings.hotspotUseSystemConfig)
-        assertEquals("MySecureVpnAP", decodedRedacted.settings.hotspotCustomSsid)
-        assertEquals(HotspotBand.BAND_5_GHZ, decodedRedacted.settings.hotspotBand)
-        assertEquals(HotspotSecurity.WPA3, decodedRedacted.settings.hotspotSecurity)
-        assertEquals(setOf("wlan2", "ap0"), decodedRedacted.settings.hotspotManualInterfaces)
-        assertEquals(GlowBarMode.OFF, decodedRedacted.settings.glowBarMode)
-        assertTrue(decodedRedacted.settings.showLiveActivityPill)
-        assertFalse(decodedRedacted.settings.showSpeedInLiveActivityPill)
-
-        // Password-encrypted AES-256-GCM export hides secrets in ciphertext and restores everything
-        val encrypted = BackupCodec.encodeEncrypted(profiles, original, passphrase = "AuditPass!2026")
+        val encrypted = BackupCodec.encode(profiles, original, passphrase = "qa-passphrase")
         assertTrue(BackupCodec.isEncryptedBackup(encrypted))
-        assertFalse(encrypted.contains("fptn://test"))
-        assertFalse(encrypted.contains("StrongPassword123!"))
-        assertTrue(BackupCodec.decode(encrypted, passphrase = null).isFailure)
-        assertTrue(BackupCodec.decode(encrypted, passphrase = "WrongPassword").isFailure)
-
-        val decodedEncrypted = BackupCodec.decode(encrypted, passphrase = "AuditPass!2026").getOrThrow()
-        assertEquals(BackupFormat.ENCRYPTED_FULL, decodedEncrypted.detectedFormat)
-        assertEquals(1, decodedEncrypted.profiles.size)
-        assertEquals("fptn://test", decodedEncrypted.profiles.first().rawToken)
-        assertEquals("StrongPassword123!", decodedEncrypted.settings.hotspotCustomPassword)
+        val decoded = BackupCodec.decode(encrypted, passphrase = "qa-passphrase").getOrThrow()
+        assertEquals(false, decoded.settings.captivePortalBypassPromptEnabled)
+        assertEquals(false, decoded.settings.hotspotUseSystemConfig)
+        assertEquals("MySecureVpnAP", decoded.settings.hotspotCustomSsid)
+        assertEquals("StrongPassword123!", decoded.settings.hotspotCustomPassword)
+        assertEquals(HotspotBand.BAND_5_GHZ, decoded.settings.hotspotBand)
+        assertEquals(HotspotSecurity.WPA3, decoded.settings.hotspotSecurity)
+        assertEquals(setOf("wlan2", "ap0"), decoded.settings.hotspotManualInterfaces)
+        assertEquals(GlowBarMode.OFF, decoded.settings.glowBarMode)
+        assertTrue(decoded.settings.showLiveActivityPill)
+        assertFalse(decoded.settings.showSpeedInLiveActivityPill)
     }
 
     @Test

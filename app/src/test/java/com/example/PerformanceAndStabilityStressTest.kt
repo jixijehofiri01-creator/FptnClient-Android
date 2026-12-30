@@ -92,7 +92,7 @@ class PerformanceAndStabilityStressTest {
             "maps.google.com",
             "drive.google.com",
             "photos.google.com",
-            "reddit.com",
+            "discord.com",
             "github.com",
             "localhost",
         )
@@ -114,7 +114,7 @@ class PerformanceAndStabilityStressTest {
                 val ms = MultiServerRoutingEngine.decide(
                     domain = domain,
                     rules = rules,
-                    globalExcludedDomains = setOf("reddit.com"),
+                    globalExcludedDomains = setOf("discord.com"),
                 )
                 when (ms.targetServerId) {
                     101L -> multiGoogleCount++
@@ -124,6 +124,7 @@ class PerformanceAndStabilityStressTest {
         }
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
 
+        // 20,000 combined evaluations must be deterministic and comfortably under 1500ms even on slow CI VMs
         assertEquals(6_000, directCount) // gosuslugi.ru, yandex.ru, sberbank.ru * 2000
         assertEquals(2_000, multiGoogleCount) // maps.google.com * 2000
         assertEquals(2_000, multiDriveCount) // drive.google.com * 2000 (more specific than google.com)
@@ -135,7 +136,7 @@ class PerformanceAndStabilityStressTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val engine = HapticEngine(context, isEnabled = true)
 
-        // Suppresses haptic feedback while the app is in the background.
+        // App in background: MUST refuse all vibrations ("тише воды, ниже травы")
         AppForegroundTracker.setForeground(false)
         assertFalse("Haptics must be blocked in background", engine.canVibrateNow())
 
@@ -542,7 +543,7 @@ class PerformanceAndStabilityStressTest {
         val defaults = VpnSettings()
         assertEquals(0.38f, defaults.flagMatrixSpeed, 0.001f)
         assertEquals(0.62f, defaults.flagMatrixZoom, 0.001f)
-        assertEquals(0.68f, defaults.flagBackdropScale, 0.001f)
+        assertEquals(1.24f, defaults.flagBackdropScale, 0.001f)
         assertEquals(0.72f, defaults.flagPhysicsIntensity, 0.001f)
     }
 

@@ -200,8 +200,8 @@ class FptnUiInteractionRobolectricTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("dns_custom_title_input").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("dns_custom_title_input").performTextReplacement("Мой ИИ DNS")
-        composeRule.onNodeWithTag("dns_custom_url_input").performTextReplacement("https://dns.custom-ai.example/dns-query")
+        composeRule.onNodeWithTag("dns_custom_title_input").performTextReplacement("Мой DNS")
+        composeRule.onNodeWithTag("dns_custom_url_input").performTextReplacement("https://dns.custom-doh.example/dns-query")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dns_lazy_list").performScrollToNode(hasTestTag("dns_custom_add_submit"))
         composeRule.waitForIdle()
@@ -213,7 +213,7 @@ class FptnUiInteractionRobolectricTest {
         }
         composeRule.onNodeWithTag("dns_cat_CUSTOM").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Мой ИИ DNS").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Мой DNS").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("dns_cat_all").performClick()
         composeRule.waitForIdle()
