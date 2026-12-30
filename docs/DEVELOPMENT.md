@@ -92,7 +92,7 @@ The pre-built `libfptn_native_lib.so` (compiled from upstream `libfptn` + Boring
 
 ---
 
-## 3. VPN Lifecycle, Multi-Server Tunneling & Stall Monitor
+## 3. VPN Lifecycle, Multi-Server Tunneling & Watchdog
 
 - **`FptnVpnService`** (`foregroundServiceType="specialUse"`, `PROPERTY_SPECIAL_USE_FGS_SUBTYPE="vpn_tunnel"`):
   - `onStartCommand` returns `START_NOT_STICKY` and calls `stopSelf(startId)` on null/unknown intents when no tunnel is active.
@@ -149,7 +149,7 @@ Three modes (`AppLanguage.SYSTEM`, `AppLanguage.RU`, `AppLanguage.EN`) are store
 ```
 
 ### Automated Test Suites (`app/src/test/java/com/example/`)
-1. `FptnDomainUnitTest.kt` — token parsing, DNS validation, Smart RU routing, Split-DNS packets, network presets, BackupCodec v17, and stall monitoring.
+1. `FptnDomainUnitTest.kt` — token parsing, DNS validation, Smart RU routing, Split-DNS packets, network presets, BackupCodec v17, WMO weather mapping, and Stall Watchdog.
 2. `SecurityAndConcurrencyAuditTest.kt` — `SafeRootRulePlanner` invariants, forbidden Netfilter commands, UID exclusions, and concurrency safety.
 3. `domain/routing/MultiServerRoutingEngineTest.kt` — multi-server domain/subdomain/ecosystem routing, exclusions, and app pinning.
 4. `AdAwayAndStabilityTest.kt` — AdAway domain classifier, DNS filter behavior, and stability checks.

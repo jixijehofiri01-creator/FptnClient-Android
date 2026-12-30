@@ -43,9 +43,9 @@ Open **Settings → Bypass & Protocol** and **Settings → Stability**:
 - **Bypass Method:**
   - `SNI / Reality` *(recommended)* — mimics genuine TLS handshakes from Chrome, Firefox, Yandex Browser, or Safari (16 profiles mapped to native BoringSSL fingerprints).
   - `TLS Obfuscation` — disguises the connection as an ongoing TLS session.
-- **Auto SNI Scanner:** Tap **Find Best SNI** to probe domains from the bundled `russia.sni` (997 domains) and `global.sni` (279 domains) lists directly against your chosen server via native `SniChecker`. Enable **Auto-rotate SNI on failure** for automatic recovery after `600` errors.
+- **Auto SNI Scanner:** Tap **Find Best SNI** to probe domains from the bundled `russia.sni` (997 domains) and `global.sni` (282 domains) lists directly against your chosen server via native `SniChecker`. Enable **Auto-rotate SNI on failure** for automatic recovery after `600` errors.
 - **Sliding Tunnel (`Single` / `Double` / `Triple`):** Maintains backup channels so long-lived sessions survive aggressive mobile carrier filtering.
-- **Connection Stall Monitor (`0 B/s`):** Detects stalled traffic using dual probes (UDP:53 DNS + ICMP) and performs a soft reconnect. Choose *Gentle* or *Balanced* on unstable LTE/5G networks.
+- **Stall Watchdog (`0 B/s`):** Detects silent freezes using dual probes (UDP:53 DNS + ICMP) and performs a soft reconnect. Choose *Gentle* or *Balanced* on unstable LTE/5G networks.
 - **Captive Portal Bypass:** Detects Wi-Fi login portals (hotels, cafes, airports) and lets you temporarily sign in without manually disconnecting everything.
 - **Network Presets & Manual Overrides:** 4 built-in presets (*Mobile 4G/5G*, *Wi-Fi / Home*, *Max DPI*, *Gaming & Calls*) switch automatically on Wi-Fi ↔ cellular changes. Any manually locked setting stays protected from auto-preset changes.
 
@@ -125,5 +125,5 @@ Open **Settings → VPN Hotspot**:
 - **Error `600` (TLS stream truncated):** Your ISP/DPI is blocking the current SNI or TLS profile. Run **Find Best SNI**, switch browser fingerprint, or try `TLS Obfuscation`.
 - **Error `401` / `403` (Unauthorized):** Your token expired or was revoked. Get a fresh token from [@fptn_bot](https://t.me/fptn_bot) or your server administrator.
 - **Error `609` (Port unreachable):** The server is temporarily unreachable on your network — switch servers or enable **Auto-fallback to backup server**.
-- **Connected, but speed drops to `0 B/s` on cellular:** Enable **Connection Stall Monitor** (*Gentle* or *Balanced*), check **MTU** (`1360`–`1400`), and try **Double Sliding Tunnel**.
+- **Connected, but speed drops to `0 B/s` on cellular:** Enable **Stall Watchdog** (*Gentle* or *Balanced*), check **MTU** (`1360`–`1400`), and try **Double Sliding Tunnel**.
 - **Diagnostics:** Copy sanitized logs from **Settings → Logs** (tokens and passwords are never included).

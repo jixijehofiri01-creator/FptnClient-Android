@@ -92,7 +92,7 @@ app/src/main/
 
 ---
 
-## 3. Жизненный цикл VPN, мульти-сервер и контроль зависаний
+## 3. Жизненный цикл VPN, мульти-сервер и Watchdog
 
 - **`FptnVpnService`** (`foregroundServiceType="specialUse"`, `PROPERTY_SPECIAL_USE_FGS_SUBTYPE="vpn_tunnel"`):
   - `onStartCommand` возвращает `START_NOT_STICKY` и вызывает `stopSelf(startId)` при пустом или неизвестном Intent без активного туннеля.
@@ -149,7 +149,7 @@ Root-режим открывает ядерный интерфейс TUN (`fptn0
 ```
 
 ### Наборы автотестов (`app/src/test/java/com/example/`)
-1. `FptnDomainUnitTest.kt` — парсер токенов, валидатор DNS, Smart RU-роутинг, Split-DNS пакеты, сетевые пресеты, BackupCodec v17 и контроль зависаний.
+1. `FptnDomainUnitTest.kt` — парсер токенов, валидатор DNS, Smart RU-роутинг, Split-DNS пакеты, сетевые пресеты, BackupCodec v17, погода WMO и Watchdog.
 2. `SecurityAndConcurrencyAuditTest.kt` — инварианты `SafeRootRulePlanner`, запрещённые команды Netfilter, исключения UID и потокобезопасность.
 3. `domain/routing/MultiServerRoutingEngineTest.kt` — маршрутизация доменов, поддоменов, экосистем, исключений и приложений по нескольким серверам.
 4. `AdAwayAndStabilityTest.kt` — классификатор AdAway, DNS-фильтрация и проверки стабильности.
