@@ -1585,22 +1585,22 @@ private fun PresetEditorDialog(
                             )
                             SmoothLabeledSliderRow(
                                 labelForValue = { v ->
-                                    val sec = v.roundToInt().coerceIn(4, 20)
+                                    val sec = v.roundToInt().coerceIn(4, 25)
                                     tr(isRu, "Таймаут TLS-рукопожатия: $sec сек", "TLS handshake timeout: $sec sec")
                                 },
-                                value = handshakeTimeoutSec.toFloat(),
-                                valueRange = 4f..20f,
-                                onValueCommit = { handshakeTimeoutSec = it.roundToInt().coerceIn(4, 20) },
+                                value = handshakeTimeoutSec.coerceIn(4, 25).toFloat(),
+                                valueRange = 4f..25f,
+                                onValueCommit = { handshakeTimeoutSec = it.roundToInt().coerceIn(4, 25) },
                                 sliderModifier = Modifier.testTag("preset_handshake_timeout_slider"),
                             )
                             SmoothLabeledSliderRow(
                                 labelForValue = { v ->
-                                    val sec = v.roundToInt().coerceIn(5, 30)
+                                    val sec = v.roundToInt().coerceIn(5, 35)
                                     tr(isRu, "Таймаут WebSocket-туннеля: $sec сек", "WebSocket tunnel timeout: $sec sec")
                                 },
-                                value = wsOpenTimeoutSec.toFloat(),
-                                valueRange = 5f..30f,
-                                onValueCommit = { wsOpenTimeoutSec = it.roundToInt().coerceIn(5, 30) },
+                                value = wsOpenTimeoutSec.coerceIn(5, 35).toFloat(),
+                                valueRange = 5f..35f,
+                                onValueCommit = { wsOpenTimeoutSec = it.roundToInt().coerceIn(5, 35) },
                                 sliderModifier = Modifier.testTag("preset_ws_timeout_slider"),
                             )
                             TriStateChipRow(

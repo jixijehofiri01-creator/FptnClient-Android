@@ -151,11 +151,7 @@ fun HomeQuickSettingsGrid(
     val visibleTiles = remember(settings.homeQuickTiles, isRootAvailable) {
         settings.homeQuickTiles
             .distinct()
-            .filter { tile ->
-                tile != HomeQuickTileId.WEATHER_EFFECT &&
-                    tile != HomeQuickTileId.SOLAR_GLASS &&
-                    (!tile.requiresRoot || isRootAvailable)
-            }
+            .filter { tile -> !tile.requiresRoot || isRootAvailable }
     }
 
     // Flat 2D drag-and-drop state: single container, uniform 104dp tile geometry, zero layout jitter.
@@ -206,10 +202,7 @@ fun HomeQuickSettingsGrid(
 
     val availableToAddCount = remember(liveTiles, isRootAvailable) {
         HomeQuickTileId.entries.count { tile ->
-            tile != HomeQuickTileId.WEATHER_EFFECT &&
-                tile != HomeQuickTileId.SOLAR_GLASS &&
-                (!tile.requiresRoot || isRootAvailable) &&
-                tile !in liveTiles
+            (!tile.requiresRoot || isRootAvailable) && tile !in liveTiles
         }
     }
 
@@ -327,20 +320,22 @@ fun HomeQuickSettingsGrid(
             // Sibling tiles glide on GPU via graphicsLayer without relayout or overlap,
             // and long-press enters reorder mode without cancelling the active drag.
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val maxWidthPx = with(density) { maxWidth.toPx() }
                 val gapPx = with(density) { QUICK_TILE_GAP.toPx() }
                 val tileHeightPx = with(density) { QUICK_TILE_HEIGHT.toPx() }
-                val tileWidthDp = ((maxWidth - QUICK_TILE_GAP) / 2f).coerceAtLeast(120.dp)
-                val tileWidthPx = with(density) { tileWidthDp.toPx() }
-                val colStridePx = tileWidthPx + gapPx
+                val tileWidthPx = kotlin.math.floor(((maxWidthPx - gapPx) / 2f).coerceAtLeast(1f))
+                val tileWidthDp = with(density) { tileWidthPx.toDp() }
+                val col1X = kotlin.math.floor(maxWidthPx - tileWidthPx).coerceAtLeast(tileWidthPx)
+                val colStridePx = col1X
                 val rowStridePx = tileHeightPx + gapPx
-                val removeCornerExclusionPx = with(density) { 42.dp.toPx() }
+                val removeCornerExclusionPx = with(density) { 48.dp.toPx() }
 
                 val showAddSlot = !isReorderMode && availableToAddCount > 0 && (liveTiles.size % 2 == 1)
                 val totalSlots = liveTiles.size + if (showAddSlot) 1 else 0
                 val rowCount = ((totalSlots + 1) / 2).coerceAtLeast(1)
                 val gridHeightDp = QUICK_TILE_HEIGHT * rowCount + QUICK_TILE_GAP * (rowCount - 1)
 
-                fun slotX(idx: Int): Float = (idx % 2) * colStridePx
+                fun slotX(idx: Int): Float = if (idx % 2 == 0) 0f else col1X
                 fun slotY(idx: Int): Float = (idx / 2) * rowStridePx
 
                 fun hitTestSlot(pos: Offset, count: Int): Int {
@@ -493,14 +488,23 @@ fun HomeQuickSettingsGrid(
                             val isTileLocked = isVpnActive && !tileId.liveEditableWhenConnected
                             val showLiveBadge = isVpnActive && tileId.liveEditableWhenConnected
 
+                            val useSmoothReorderAnim = isReorderMode || draggedTileId != null
                             Box(
                                 modifier = Modifier
                                     .width(tileWidthDp)
                                     .height(QUICK_TILE_HEIGHT)
                                     .zIndex(if (isBeingDragged) 20f else 0f)
                                     .graphicsLayer {
-                                        translationX = if (isBeingDragged) dragTopLeftPx.x else animX
-                                        translationY = if (isBeingDragged) dragTopLeftPx.y else animY
+                                        translationX = when {
+                                            isBeingDragged -> dragTopLeftPx.x
+                                            useSmoothReorderAnim -> animX
+                                            else -> targetX
+                                        }
+                                        translationY = when {
+                                            isBeingDragged -> dragTopLeftPx.y
+                                            useSmoothReorderAnim -> animY
+                                            else -> targetY
+                                        }
                                         scaleX = dragScale
                                         scaleY = dragScale
                                         shadowElevation = if (isBeingDragged) 20f else 0f
@@ -666,25 +670,24 @@ private fun EditableQuickTileCard(
     }
 
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(22.dp),
         color = containerColor,
         border = BorderStroke(if (isSelected) 1.8.dp else 1.dp, borderColor),
         modifier = Modifier
-            .fillMaxWidth()
-            .height(QUICK_TILE_HEIGHT)
+            .fillMaxSize()
             .clickable(onClick = onTap)
             .testTag("home_quick_tile_edit_${tileId.name}"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(30.dp),
+                    .height(34.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -714,21 +717,28 @@ private fun EditableQuickTileCard(
                 }
 
                 if (showRemoveButton) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clickable(onClick = onRemove)
-                            .testTag("home_quick_tile_remove_inline_${tileId.name}"),
+                    Box(
+                        modifier = Modifier.height(34.dp),
+                        contentAlignment = Alignment.CenterEnd,
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = tr("Убрать плитку", "Remove tile"),
-                                tint = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.size(15.dp),
-                            )
+                        IconButton(
+                            onClick = onRemove,
+                            modifier = Modifier.testTag("home_quick_tile_remove_inline_${tileId.name}"),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f),
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = tr("Убрать плитку", "Remove tile"),
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -894,7 +904,8 @@ internal fun QuickOptionPickerDialog(
             }
 
             if (!footerActionLabel.isNullOrBlank() && onFooterAction != null) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                Spacer(modifier = Modifier.height(2.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 OutlinedButton(
                     onClick = {
                         onDismiss()
@@ -903,7 +914,7 @@ internal fun QuickOptionPickerDialog(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 6.dp)
+                        .padding(bottom = 8.dp)
                         .heightIn(min = 50.dp)
                         .let { m -> if (footerActionTestTag != null) m.testTag(footerActionTestTag) else m },
                 ) {
@@ -914,6 +925,7 @@ internal fun QuickOptionPickerDialog(
                         textAlign = TextAlign.Center,
                     )
                 }
+                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }
@@ -924,8 +936,8 @@ private fun QuickOptionRowCard(
     item: QuickSheetOption,
     onClick: () -> Unit,
 ) {
+    val rowInteraction = rememberExpressiveInteractionSource()
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = if (item.selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
@@ -940,7 +952,13 @@ private fun QuickOptionRowCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .let { m -> if (item.testTag != null) m.testTag(item.testTag) else m },
+            .expressiveBounce(rowInteraction, pressedScale = 0.985f)
+            .let { m -> if (item.testTag != null) m.testTag(item.testTag) else m }
+            .clickable(
+                interactionSource = rowInteraction,
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
         Row(
             modifier = Modifier

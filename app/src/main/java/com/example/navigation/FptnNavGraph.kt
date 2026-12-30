@@ -55,11 +55,9 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -71,6 +69,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
@@ -444,66 +443,47 @@ fun FptnAppRoot(
         }
     }
 
-    pendingDeepLinkToken?.let { tokenToImport ->
-        val parsedPreview = remember(tokenToImport) {
-            com.example.domain.token.FptnTokenParser.parse(tokenToImport)
-        }
-        val previewData = (parsedPreview as? com.example.domain.token.TokenParseResult.Success)?.token
-        val hostSummary = remember(previewData) {
-            previewData?.servers?.take(3)?.joinToString("\n") { "• ${it.name.ifBlank { it.host }} (${it.host}:${it.port})" }.orEmpty()
+    pendingDeepLinkToken?.let { tokenCandidate ->
+        val preview = remember(tokenCandidate) {
+            val trimmed = tokenCandidate.trim()
+            if (trimmed.length <= 42) trimmed else "${trimmed.take(22)}…${trimmed.takeLast(12)}"
         }
         AlertDialog(
             onDismissRequest = { pendingDeepLinkToken = null },
             title = {
                 Text(
-                    text = tr(isRu, "Импорт токена по ссылке", "Import token from link"),
+                    tr(
+                        isRu,
+                        "Импортировать токен по ссылке?",
+                        "Import token from link?",
+                    ),
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (previewData != null) {
-                        Text(
-                            text = tr(
-                                isRu,
-                                "Стороннее приложение или сайт предлагает добавить профиль «${previewData.serviceName.ifBlank { "FPTN" }}» (${previewData.servers.size} серв.). Импортируйте токены только из проверенных источников.",
-                                "An external app or website wants to add profile \"${previewData.serviceName.ifBlank { "FPTN" }}\" (${previewData.servers.size} servers). Only import tokens from trusted sources.",
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        if (hostSummary.isNotBlank()) {
-                            Text(
-                                text = hostSummary + if (previewData.servers.size > 3) "\n…" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = tr(
-                                isRu,
-                                "Получена ссылка с токеном FPTN, но её формат не распознан или повреждён.",
-                                "Received an FPTN link, but its token payload could not be parsed.",
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
+                Text(
+                    tr(
+                        isRu,
+                        "Внешнее приложение передало FPTN-токен:\n$preview\n\nДобавляйте токены только из проверенных источников.",
+                        "An external app sent an FPTN token:\n$preview\n\nOnly import tokens from sources you trust.",
+                    ),
+                )
             },
             confirmButton = {
-                if (previewData != null) {
-                    Button(
-                        onClick = {
-                            viewModel.addTokenProfile(name = "", rawToken = tokenToImport)
-                            pendingDeepLinkToken = null
-                        },
-                    ) {
-                        Text(tr(isRu, "Импортировать", "Import"))
-                    }
+                TextButton(
+                    onClick = {
+                        pendingDeepLinkToken = null
+                        viewModel.addTokenProfile(name = "", rawToken = tokenCandidate)
+                    },
+                    modifier = Modifier.testTag("deeplink_token_confirm_button"),
+                ) {
+                    Text(tr(isRu, "Импортировать", "Import"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeepLinkToken = null }) {
+                TextButton(
+                    onClick = { pendingDeepLinkToken = null },
+                    modifier = Modifier.testTag("deeplink_token_cancel_button"),
+                ) {
                     Text(tr(isRu, "Отмена", "Cancel"))
                 }
             },
@@ -564,8 +544,18 @@ fun FptnAppRoot(
         snackbarHostState.currentSnackbarData?.dismiss()
     }
 
-    val glassDesignConfig = remember { com.example.core.ui.effects.GlassDesignConfig(enabled = false) }
-    val glassTiltState = rememberGlassTiltState(enabled = false)
+    val glassDesignConfig = remember(
+        uiState.settings.enableGlassDesign,
+        uiState.settings.glassMaterialStyle,
+        uiState.settings.glassTiltSpecular,
+        uiState.settings.glassBlurStrength,
+        uiState.settings.glassTintOpacity,
+        uiState.settings.glassBorderHighlight,
+        uiState.settings.glassRefractionShader,
+    ) { uiState.settings.glassDesignConfig() }
+    val glassTiltState = rememberGlassTiltState(
+        enabled = glassDesignConfig.enabled && glassDesignConfig.tiltSpecular,
+    )
     val reducedMotion = rememberSystemReducedMotion()
     var showSettingsTutorialPicker by remember { mutableStateOf(false) }
 
@@ -863,8 +853,9 @@ fun FptnAppRoot(
                             }
                             val confirmExit = remember(viewModel, onExitApp) {
                                 {
-                                    viewModel.safeShutdownBeforeExit()
-                                    onExitApp()
+                                    viewModel.safeShutdownBeforeExit {
+                                        onExitApp()
+                                    }
                                 }
                             }
                             SettingsScreen(
@@ -1204,11 +1195,6 @@ fun FptnAppRoot(
                                 onToggleHaptics = viewModel::setEnableHaptics,
                                 onToggleTrafficNotification = viewModel::setShowTrafficNotification,
                                 onToggleShowSpeedGraph = viewModel::setShowSpeedGraph,
-                                onToggleLiveActivityPill = viewModel::setShowLiveActivityPill,
-                                onToggleShowSpeedInLiveActivityPill = viewModel::setShowSpeedInLiveActivityPill,
-                                onToggleAutoFailoverServer = viewModel::setAutoFailoverServer,
-                                onToggleAutoStartOnBoot = viewModel::setAutoStartOnBoot,
-                                onToggleKeepAliveOnTaskRemoved = viewModel::setKeepAliveOnTaskRemoved,
                                 onToggleFlagBackdrop = viewModel::setEnableFlagBackdrop,
                                 onToggleFlagMatrixTransition = viewModel::setEnableFlagMatrixTransition,
                                 onSelectFlagMatrixDirection = viewModel::updateFlagMatrixDirection,
@@ -1222,6 +1208,14 @@ fun FptnAppRoot(
                                 onUpdateFlagScale = viewModel::updateFlagBackdropScale,
                                 onUpdateFlagDim = viewModel::updateFlagBackdropDim,
                                 onUpdateFlagPhysics = viewModel::updateFlagPhysicsIntensity,
+                                onToggleSolarAtmosphere = viewModel::setEnableSolarAtmosphere,
+                                onUpdateSolarAtmosphereIntensity = viewModel::updateSolarAtmosphereIntensity,
+                                onSelectWeatherEffectMode = viewModel::setWeatherEffectMode,
+                                onToggleWeatherHaptics = viewModel::setEnableWeatherHaptics,
+                                onUpdateWeatherIntensity = viewModel::updateWeatherIntensity,
+                                onUpdateWeatherWindStrength = viewModel::updateWeatherWindStrength,
+                                onUpdateWeatherFogDepth = viewModel::updateWeatherFogDepth,
+                                onRefreshLiveWeather = { viewModel.refreshLiveWeather(force = true) },
                                 onToggleWaterWaveEffect = viewModel::setEnableWaterWaveEffect,
                                 onUpdateWaveSpeed = viewModel::updateWaveSpeed,
                                 onUpdateWaveStrength = viewModel::updateWaveStrength,
@@ -1235,9 +1229,17 @@ fun FptnAppRoot(
                                 onTestWave = { isConnect ->
                                     waterWaveController.triggerWave(Offset.Unspecified, isConnect = isConnect)
                                 },
+                                onToggleGlassDesign = viewModel::setEnableGlassDesign,
+                                onSelectGlassMaterialStyle = viewModel::selectGlassMaterialStyle,
+                                onToggleGlassTiltSpecular = viewModel::setGlassTiltSpecular,
+                                onUpdateGlassBlur = viewModel::updateGlassBlurStrength,
+                                onUpdateGlassTint = viewModel::updateGlassTintOpacity,
+                                onUpdateGlassBorder = viewModel::updateGlassBorderHighlight,
+                                onToggleGlassRefraction = viewModel::setGlassRefractionShader,
                                 onSelectGlowBarMode = viewModel::selectGlowBarMode,
                                 onUpdateGlowBarIntensity = viewModel::updateGlowBarIntensity,
                                 onToggleGlowBarReactToVpn = viewModel::setGlowBarReactToVpn,
+                                onToggleGlowBarRootSystemHook = viewModel::setGlowBarRootSystemHook,
                                 onNavigateBack = { navController.popBackStack() },
                             )
                         }
@@ -1269,15 +1271,23 @@ fun FptnAppRoot(
                         }
 
                         composable(FptnRoutes.SETTINGS_BACKUP) {
+                            val backupPassphrase by viewModel.backupExportPassphrase.collectAsStateWithLifecycle()
+                            val pendingEncryptedImport by viewModel.pendingEncryptedImportText.collectAsStateWithLifecycle()
                             BackupScreen(
                                 hapticEngine = hapticEngine,
-                                onExportBackup = { passphrase, onReady ->
-                                    viewModel.exportBackup(passphrase = passphrase, onReady = onReady)
+                                backupPassphrase = backupPassphrase,
+                                onBackupPassphraseChange = viewModel::updateBackupExportPassphrase,
+                                pendingEncryptedImportText = pendingEncryptedImport,
+                                onDismissEncryptedImport = { viewModel.setPendingEncryptedImportText(null) },
+                                onStorePendingFilePayload = viewModel::storePendingBackupFilePayload,
+                                onConsumePendingFilePayload = viewModel::consumePendingBackupFilePayload,
+                                onExportBackup = { pass, onReady ->
+                                    viewModel.exportBackup(passphrase = pass, onReady = onReady)
                                 },
                                 onExportOfficialBackup = viewModel::exportOfficialCompatibleBackup,
                                 onExportRawTokens = viewModel::exportRawTokensText,
-                                onImportBackup = { jsonText, passphrase ->
-                                    viewModel.importBackup(jsonText = jsonText, passphrase = passphrase)
+                                onImportBackup = { json, pass ->
+                                    viewModel.importBackup(jsonText = json, passphrase = pass)
                                 },
                                 onShowMessage = viewModel::showMessage,
                                 onNavigateBack = { navController.popBackStack() },
@@ -1568,8 +1578,8 @@ fun FptnAppRoot(
                 }
             }
 
-            // Subtle bottom edge ambient glow synced to connected server flag (touch-transparent)
-            // Pause ambient glow while Welcome Showcase or Interactive Coach scrim is active
+            // Living Google-spectrum ambient bottom glow coupled to wave physics (touch-transparent)
+            // Pause GPU ambient glow while Welcome Showcase or Interactive Coach scrim is active
             val showWelcomeShowcase = uiState.isSettingsLoaded && !uiState.settings.hasSeenWelcomeShowcase
             val isLiveCoachActive = !showFptnTributeOnly && !activeTutorialTopicIds.isNullOrEmpty()
             if (!showWelcomeShowcase && !isLiveCoachActive) {

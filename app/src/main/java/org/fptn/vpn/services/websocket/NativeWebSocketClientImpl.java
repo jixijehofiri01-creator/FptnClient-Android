@@ -26,25 +26,24 @@ public class NativeWebSocketClientImpl {
         void onSocketOpened(int fd);
     }
 
-    private static final AtomicInteger FAILURE_THREAD_SEQ = new AtomicInteger(1);
-    private static final ExecutorService FAILURE_DISPATCH_EXECUTOR = createFailureExecutor();
+    private static final AtomicInteger DISPATCH_THREAD_ID = new AtomicInteger(1);
+    private static final ExecutorService FAILURE_DISPATCH_EXECUTOR = createFailureDispatchExecutor();
 
-    private static ExecutorService createFailureExecutor() {
-        ThreadPoolExecutor executor = new ThreadPoolExecutor(
-                1,
+    private static ExecutorService createFailureDispatchExecutor() {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                4,
                 4,
                 30L,
                 TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(64),
+                new LinkedBlockingQueue<>(),
                 r -> {
-                    Thread t = new Thread(r, "fptn-ws-dispatch-" + FAILURE_THREAD_SEQ.getAndIncrement());
+                    Thread t = new Thread(r, "fptn-ws-dispatch-" + DISPATCH_THREAD_ID.getAndIncrement());
                     t.setDaemon(true);
                     return t;
-                },
-                new ThreadPoolExecutor.DiscardPolicy()
+                }
         );
-        executor.allowCoreThreadTimeOut(true);
-        return executor;
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
     }
 
     private final Callbacks callbacks;
@@ -198,7 +197,7 @@ public class NativeWebSocketClientImpl {
     @Override
     protected void finalize() throws Throwable {
         try {
-            // Avoid blocking ART FinalizerDaemon on native stop/destroy locks; dispatch off-thread.
+            // Never block JVM's Finalizer thread on native stop/destroy; dispatch asynchronously if leaked.
             if (!released && nativeHandle != 0L) {
                 FAILURE_DISPATCH_EXECUTOR.execute(this::release);
             }

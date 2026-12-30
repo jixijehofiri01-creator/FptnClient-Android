@@ -389,16 +389,19 @@ class FptnProtocolClient(
                 var offset = 1
                 var len = 0
                 var shift = 0
+                var varintComplete = false
                 while (offset < frame.size && shift < 35) {
                     val b = frame[offset++].toInt() and 0xFF
                     len = len or ((b and 0x7F) shl shift)
-                    if ((b and 0x80) == 0) break
+                    if ((b and 0x80) == 0) {
+                        varintComplete = true
+                        break
+                    }
                     shift += 7
                 }
-                if (len > 0 && offset + len <= frame.size) {
+                if (varintComplete && len > 0 && offset + len <= frame.size) {
                     return frame.copyOfRange(offset, offset + len)
                 }
-                return ByteArray(0)
             }
             return ByteArray(0)
         }
@@ -444,7 +447,12 @@ internal class FingerprintTrustManager(
 private class ProtectingSocketFactory(
     private val protectSocket: (Socket) -> Boolean,
 ) : SocketFactory() {
-    override fun createSocket(): Socket = Socket().also { protectSocket(it) }
+    override fun createSocket(): Socket = Socket().also { socket ->
+        if (!protectSocket(socket)) {
+            runCatching { socket.close() }
+            throw java.io.IOException("VpnService.protect() rejected FPTN control socket")
+        }
+    }
 
     override fun createSocket(host: String, port: Int): Socket =
         createProtectedAndConnected(java.net.InetSocketAddress(host, port), null)
@@ -469,7 +477,10 @@ private class ProtectingSocketFactory(
         local: java.net.InetSocketAddress?,
     ): Socket {
         val socket = Socket()
-        protectSocket(socket)
+        if (!protectSocket(socket)) {
+            runCatching { socket.close() }
+            throw java.io.IOException("VpnService.protect() rejected FPTN control socket")
+        }
         try {
             if (local != null) socket.bind(local)
             socket.connect(remote, 10_000)

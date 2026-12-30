@@ -71,33 +71,27 @@ internal data class CrackSegment(
  */
 internal object CrackedGlassEffects {
 
-    private val errorGlowStops = floatArrayOf(0f, 0.55f, 1f)
-    private val flashGlowStops = floatArrayOf(0f, 0.42f, 1f)
-    private val errorGlowMatrix = Matrix()
-    private val flashGlowMatrix = Matrix()
-    private var cachedErrorGlowRgb: Int = -1
-    private var cachedErrorGlowShader: RadialGradient? = null
-
-    private val flashRadialGradient: RadialGradient by lazy {
+    private val shaderMatrix = Matrix()
+    private var cachedErrorColorRgb: Int = -1
+    private var cachedErrorUnitShader: RadialGradient? = null
+    private val cachedShatterUnitShader: RadialGradient by lazy {
         RadialGradient(
             0f,
             0f,
             1f,
             intArrayOf(
                 0xFFFFFFFF.toInt(),
-                0xA5B8ECFF.toInt(),
+                0xA6B8ECFF.toInt(),
                 0x00000000,
             ),
-            flashGlowStops,
+            floatArrayOf(0f, 0.42f, 1f),
             Shader.TileMode.CLAMP,
         )
     }
 
-    private fun getOrCreateErrorGlowShader(rgb: Int): RadialGradient {
-        val existing = cachedErrorGlowShader
-        if (existing != null && cachedErrorGlowRgb == rgb) {
-            return existing
-        }
+    private fun errorUnitShader(rgb: Int): RadialGradient {
+        val existing = cachedErrorUnitShader
+        if (existing != null && cachedErrorColorRgb == rgb) return existing
         val created = RadialGradient(
             0f,
             0f,
@@ -107,11 +101,11 @@ internal object CrackedGlassEffects {
                 (0x20 shl 24) or 0x6E0A14,
                 0x00000000,
             ),
-            errorGlowStops,
+            floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP,
         )
-        cachedErrorGlowRgb = rgb
-        cachedErrorGlowShader = created
+        cachedErrorColorRgb = rgb
+        cachedErrorUnitShader = created
         return created
     }
 
@@ -385,20 +379,21 @@ internal object CrackedGlassEffects {
         if (envelope <= 0.01f) return
 
         val rgb = errorColorArgb and 0x00FFFFFF
-        val radius = (min(w, h) * 0.52f).coerceAtLeast(1f)
+        val radius = min(w, h) * 0.52f
 
         // 1. Soft symmetrical crimson stress glow centered strictly behind the shield
         val prevShader = fillPaint.shader
         val prevAlpha = fillPaint.alpha
-        val glowShader = getOrCreateErrorGlowShader(rgb)
-        errorGlowMatrix.setScale(radius, radius)
-        errorGlowMatrix.postTranslate(centerX, centerY)
-        glowShader.setLocalMatrix(errorGlowMatrix)
-        fillPaint.shader = glowShader
+        val unitShader = errorUnitShader(rgb)
+        shaderMatrix.reset()
+        shaderMatrix.setScale(radius.coerceAtLeast(1f), radius.coerceAtLeast(1f))
+        shaderMatrix.postTranslate(centerX, centerY)
+        unitShader.setLocalMatrix(shaderMatrix)
+        fillPaint.shader = unitShader
         fillPaint.alpha = (envelope * 255f).toInt().coerceIn(0, 255)
         nc.drawCircle(centerX, centerY, radius, fillPaint)
-        fillPaint.alpha = prevAlpha
         fillPaint.shader = prevShader
+        fillPaint.alpha = prevAlpha
 
         // 2. Subtle centered specular flash right at crack onset (first 20% of transition)
         val impactProgress = (progress / 0.20f).coerceIn(0f, 1f)
@@ -506,17 +501,18 @@ internal object CrackedGlassEffects {
             val flashT = (progress / 0.48f).coerceIn(0f, 1f)
             val flashAlpha = (1f - flashT).pow(1.8f) * 0.78f
             val flashR = baseW * (0.34f + easeOutCubic(flashT) * 1.70f)
-            val safeFlashR = flashR.coerceAtLeast(10f)
             val prevShader = fillPaint.shader
             val prevAlpha = fillPaint.alpha
-            flashGlowMatrix.setScale(safeFlashR, safeFlashR)
-            flashGlowMatrix.postTranslate(centerX, centerY)
-            flashRadialGradient.setLocalMatrix(flashGlowMatrix)
-            fillPaint.shader = flashRadialGradient
+            val safeR = flashR.coerceAtLeast(10f)
+            shaderMatrix.reset()
+            shaderMatrix.setScale(safeR, safeR)
+            shaderMatrix.postTranslate(centerX, centerY)
+            cachedShatterUnitShader.setLocalMatrix(shaderMatrix)
+            fillPaint.shader = cachedShatterUnitShader
             fillPaint.alpha = (flashAlpha * 255f).toInt().coerceIn(0, 255)
-            nc.drawCircle(centerX, centerY, safeFlashR, fillPaint)
-            fillPaint.alpha = prevAlpha
+            nc.drawCircle(centerX, centerY, flashR, fillPaint)
             fillPaint.shader = prevShader
+            fillPaint.alpha = prevAlpha
 
             // Dual razor-sharp refractive shockwave ripples
             val ringAlpha = ((1f - flashT).pow(1.4f) * 215f).toInt().coerceIn(0, 235)

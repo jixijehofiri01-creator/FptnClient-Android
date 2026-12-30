@@ -267,21 +267,21 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            shape = CircleShape,
+                        com.example.feature.onboarding.InteractiveExpressiveShape(
+                            petals = 8,
+                            waveDepth = 0.13f,
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("settings_expressive_shape_emblem"),
+                            size = 48.dp,
+                            rotationDurationMs = 16_000,
+                            hapticEngine = hapticEngine,
+                            modifier = Modifier.testTag("settings_expressive_shape_emblem"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = tr("Настройки", "Settings"),
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = tr("Настройки", "Settings"),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                         Text(
                             text = stringResource(R.string.settings_title),
@@ -702,6 +702,7 @@ fun SettingsScreen(
                             onCheckForUpdates = onCheckForUpdates,
                             onShowUpdateDialog = { showUpdateDialog = true },
                             onRefreshProjectMeta = onRefreshProjectMeta,
+                            onOpenFptnTribute = onOpenFptnTribute,
                             onRequestExitDialog = { showExitDialog = true },
                         )
                         EasterEggVersionFooter(
@@ -818,6 +819,7 @@ fun SettingsScreen(
                         onCheckForUpdates = onCheckForUpdates,
                         onShowUpdateDialog = { showUpdateDialog = true },
                         onRefreshProjectMeta = onRefreshProjectMeta,
+                        onOpenFptnTribute = onOpenFptnTribute,
                         onRequestExitDialog = { showExitDialog = true },
                     )
                 }
@@ -1314,15 +1316,15 @@ private fun PersonalizationSettingsCard(
         val hapticsLabel = stringResource(
             if (settings.enableHaptics) R.string.settings_appearance_haptics_on else R.string.settings_appearance_haptics_off,
         )
-        val glowLabel = if (settings.glowBarMode != com.example.domain.model.GlowBarMode.OFF) {
-            tr("Подсветка вкл.", "Glow on")
+        val glassLabel = if (settings.enableGlassDesign) {
+            tr("Стекло", "Glass")
         } else {
-            tr("Без подсветки", "Glow off")
+            "Material 3"
         }
         SettingsRowItem(
             icon = Icons.Rounded.Palette,
             title = stringResource(R.string.settings_appearance_title),
-            subtitle = "${settings.themeMode.localizedTitle()} • $glowLabel • $hapticsLabel",
+            subtitle = "${settings.themeMode.localizedTitle()} • $glassLabel • $hapticsLabel",
             testTag = "settings_appearance_row",
             isLocked = false,
             onClick = { openAction(false, onOpenAppearance) },
@@ -1345,6 +1347,7 @@ private fun SystemSettingsCard(
     onCheckForUpdates: () -> Unit,
     onShowUpdateDialog: () -> Unit,
     onRefreshProjectMeta: () -> Unit,
+    onOpenFptnTribute: () -> Unit = {},
     onRequestExitDialog: () -> Unit,
 ) {
     val view = LocalView.current
@@ -1520,6 +1523,7 @@ private fun SystemSettingsCard(
             isLoadingProjectMeta = isLoadingProjectMeta,
             hapticEngine = hapticEngine,
             onRefreshProjectMeta = onRefreshProjectMeta,
+            onOpenFptnTribute = onOpenFptnTribute,
         )
 
         SettingsDivider()

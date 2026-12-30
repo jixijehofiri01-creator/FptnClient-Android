@@ -188,6 +188,7 @@ class SettingsDataStore(private val context: Context) {
         val DISMISSED_HINT_IDS = stringSetPreferencesKey("dismissed_hint_ids")
         val EASTER_EGG_BEST_SCORE = intPreferencesKey("easter_egg_best_score")
         val TOKEN_PROFILE_ORDER = stringPreferencesKey("token_profile_order")
+        val FLAG_BACKDROP_SCALE_V2_MIGRATED = booleanPreferencesKey("flag_backdrop_scale_v2_migrated")
     }
 
     val settingsFlow: Flow<VpnSettings> = context.fptnSettingsDataStore.data.map { prefs ->
@@ -304,7 +305,7 @@ class SettingsDataStore(private val context: Context) {
             flagMatrixSpeed = (prefs[Keys.FLAG_MATRIX_SPEED] ?: 0.38f).coerceIn(0.15f, 2.20f),
             flagMatrixZoom = (prefs[Keys.FLAG_MATRIX_ZOOM] ?: 0.62f).coerceIn(0.40f, 1.45f),
             flagMatrixHighlightServers = prefs[Keys.FLAG_MATRIX_HIGHLIGHT_SERVERS] ?: true,
-            flagBackdropScale = (prefs[Keys.FLAG_BACKDROP_SCALE] ?: 0.68f).coerceIn(0.40f, 1.65f),
+            flagBackdropScale = (prefs[Keys.FLAG_BACKDROP_SCALE] ?: 1.24f).coerceIn(0.40f, 1.65f),
             flagBackdropDim = (prefs[Keys.FLAG_BACKDROP_DIM] ?: 0.42f).coerceIn(0.10f, 0.78f),
             flagShowCoatOfArms = prefs[Keys.FLAG_SHOW_COAT_OF_ARMS] ?: true,
             flagPhysicsIntensity = (prefs[Keys.FLAG_PHYSICS_INTENSITY] ?: 0.72f).coerceIn(0.0f, 1.6f),
@@ -373,7 +374,7 @@ class SettingsDataStore(private val context: Context) {
             glassBorderHighlight = (prefs[Keys.GLASS_BORDER_HIGHLIGHT] ?: 0.34f).coerceIn(0f, 1f),
             glassRefractionShader = prefs[Keys.GLASS_REFRACTION_SHADER] ?: false,
             glowBarMode = GlowBarMode.fromStoredName(prefs[Keys.GLOW_BAR_MODE]),
-            glowBarIntensity = (prefs[Keys.GLOW_BAR_INTENSITY] ?: 0.26f).coerceIn(0.10f, 1.30f),
+            glowBarIntensity = (prefs[Keys.GLOW_BAR_INTENSITY] ?: 0.32f).coerceIn(0.20f, 1.30f),
             glowBarReactToVpn = prefs[Keys.GLOW_BAR_REACT_TO_VPN] ?: true,
             glowBarRootSystemHook = prefs[Keys.GLOW_BAR_ROOT_SYSTEM_HOOK] ?: false,
             hasSeenWelcomeShowcase = prefs[Keys.HAS_SEEN_WELCOME_SHOWCASE] ?: false,
@@ -459,6 +460,13 @@ class SettingsDataStore(private val context: Context) {
                 }
                 prefs[Keys.CUSTOM_SNI] = chosenSni
                 prefs[Keys.LAST_DAILY_SNI_ROTATION_MILLIS] = System.currentTimeMillis()
+            }
+            if (prefs[Keys.FLAG_BACKDROP_SCALE_V2_MIGRATED] != true) {
+                val existingScale = prefs[Keys.FLAG_BACKDROP_SCALE]
+                if (existingScale == null || kotlin.math.abs(existingScale - 0.68f) < 0.02f) {
+                    prefs[Keys.FLAG_BACKDROP_SCALE] = 1.15f
+                }
+                prefs[Keys.FLAG_BACKDROP_SCALE_V2_MIGRATED] = true
             }
         }
     }
@@ -596,7 +604,7 @@ class SettingsDataStore(private val context: Context) {
                 ""
             } else {
                 runCatching { TokenSecretCipher.encrypt(settings.hotspotCustomPassword) }
-                    .getOrDefault("")
+                    .getOrElse { settings.hotspotCustomPassword }
             }
             prefs[Keys.HOTSPOT_BAND] = settings.hotspotBand.name
             prefs[Keys.HOTSPOT_SECURITY] = settings.hotspotSecurity.name
@@ -611,7 +619,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.GLASS_BORDER_HIGHLIGHT] = settings.glassBorderHighlight.coerceIn(0f, 1f)
             prefs[Keys.GLASS_REFRACTION_SHADER] = settings.glassRefractionShader
             prefs[Keys.GLOW_BAR_MODE] = settings.glowBarMode.name
-            prefs[Keys.GLOW_BAR_INTENSITY] = settings.glowBarIntensity.coerceIn(0.10f, 1.30f)
+            prefs[Keys.GLOW_BAR_INTENSITY] = settings.glowBarIntensity.coerceIn(0.20f, 1.30f)
             prefs[Keys.GLOW_BAR_REACT_TO_VPN] = settings.glowBarReactToVpn
             prefs[Keys.GLOW_BAR_ROOT_SYSTEM_HOOK] = settings.glowBarRootSystemHook
             prefs[Keys.HAS_SEEN_WELCOME_SHOWCASE] = settings.hasSeenWelcomeShowcase

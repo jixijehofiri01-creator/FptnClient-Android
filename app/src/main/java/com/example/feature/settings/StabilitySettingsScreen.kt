@@ -736,12 +736,9 @@ fun StabilitySettingsScreen(
                             hapticEngine = hapticEngine,
                             onValueCommit = { raw ->
                                 val next = raw.roundToInt().coerceIn(2, 25)
-                                if (next != settings.watchdogProbeSec) {
-                                    onUpdateWatchdogProbeSec(next)
-                                    val minStall = (next + 2).coerceAtMost(55)
-                                    if (settings.watchdogStallSec < minStall) {
-                                        onUpdateWatchdogStallSec(minStall)
-                                    }
+                                if (next != settings.watchdogProbeSec) onUpdateWatchdogProbeSec(next)
+                                if (settings.watchdogStallSec < next + 2) {
+                                    onUpdateWatchdogStallSec((next + 2).coerceAtMost(55))
                                 }
                             },
                         )
@@ -761,12 +758,9 @@ fun StabilitySettingsScreen(
                             hapticEngine = hapticEngine,
                             onValueCommit = { raw ->
                                 val next = raw.roundToInt().coerceIn(4, 55)
-                                if (next != settings.watchdogStallSec) {
-                                    onUpdateWatchdogStallSec(next)
-                                    val maxProbe = (next - 2).coerceIn(2, 25)
-                                    if (settings.watchdogProbeSec > maxProbe) {
-                                        onUpdateWatchdogProbeSec(maxProbe)
-                                    }
+                                if (next != settings.watchdogStallSec) onUpdateWatchdogStallSec(next)
+                                if (settings.watchdogProbeSec > next - 2) {
+                                    onUpdateWatchdogProbeSec((next - 2).coerceAtLeast(2))
                                 }
                             },
                         )
@@ -915,38 +909,38 @@ fun StabilitySettingsScreen(
                             SettingsDivider()
                             SettingsSliderRow(
                                 titleForValue = { v ->
-                                    val sec = v.roundToInt().coerceIn(4, 20)
+                                    val sec = v.roundToInt().coerceIn(4, 25)
                                     tr(isRu, "Таймаут HTTPS: $sec с", "HTTPS handshake timeout: ${sec}s")
                                 },
                                 subtitle = tr(
                                     "Ожидание ответа login / dns от сервера",
                                     "Wait timeout for server login / dns response",
                                 ),
-                                value = settings.handshakeTimeoutSec.toFloat(),
-                                valueRange = 4f..20f,
+                                value = settings.handshakeTimeoutSec.coerceIn(4, 25).toFloat(),
+                                valueRange = 4f..25f,
                                 testTag = "handshake_timeout_slider",
                                 hapticEngine = hapticEngine,
                                 onValueCommit = { raw ->
-                                    val next = raw.roundToInt().coerceIn(4, 20)
+                                    val next = raw.roundToInt().coerceIn(4, 25)
                                     if (next != settings.handshakeTimeoutSec) onUpdateHandshakeTimeoutSec(next)
                                 },
                             )
                             SettingsDivider()
                             SettingsSliderRow(
                                 titleForValue = { v ->
-                                    val sec = v.roundToInt().coerceIn(5, 30)
+                                    val sec = v.roundToInt().coerceIn(5, 35)
                                     tr(isRu, "Таймаут WebSocket: $sec с", "WebSocket open timeout: ${sec}s")
                                 },
                                 subtitle = tr(
                                     "Ожидание открытия зашифрованного сокета",
                                     "Wait timeout for establishing the encrypted socket",
                                 ),
-                                value = settings.wsOpenTimeoutSec.toFloat(),
-                                valueRange = 5f..30f,
+                                value = settings.wsOpenTimeoutSec.coerceIn(5, 35).toFloat(),
+                                valueRange = 5f..35f,
                                 testTag = "ws_timeout_slider",
                                 hapticEngine = hapticEngine,
                                 onValueCommit = { raw ->
-                                    val next = raw.roundToInt().coerceIn(5, 30)
+                                    val next = raw.roundToInt().coerceIn(5, 35)
                                     if (next != settings.wsOpenTimeoutSec) onUpdateWsOpenTimeoutSec(next)
                                 },
                             )

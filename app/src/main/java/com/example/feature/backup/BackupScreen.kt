@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -42,17 +43,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import com.example.data.repository.BackupCodec
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.clipboard.ClipboardHelper
@@ -68,18 +67,28 @@ import com.example.feature.onboarding.tourAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+
+private const val MAX_BACKUP_FILE_BYTES = 5 * 1024 * 1024
 
 /**
- * Handles SAF file and clipboard export/import for full client backups, official JSON, and raw tokens.
+ * Handles SAF file and clipboard export/import for full client backups (with optional AES-256-GCM encryption),
+ * official JSON, and raw tokens.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupScreen(
     hapticEngine: HapticEngine,
-    onExportBackup: (String?, (String) -> Unit) -> Unit,
+    backupPassphrase: String = "",
+    onBackupPassphraseChange: (String) -> Unit = {},
+    pendingEncryptedImportText: String? = null,
+    onDismissEncryptedImport: () -> Unit = {},
+    onStorePendingFilePayload: ((String?) -> Unit)? = null,
+    onConsumePendingFilePayload: (() -> String?)? = null,
+    onExportBackup: (passphrase: String?, onReady: (String) -> Unit) -> Unit,
     onExportOfficialBackup: ((String) -> Unit) -> Unit,
     onExportRawTokens: ((String) -> Unit) -> Unit = {},
-    onImportBackup: (String, String?) -> Unit,
+    onImportBackup: (jsonText: String, passphrase: String?) -> Unit,
     onShowMessage: (String) -> Unit,
     onNavigateBack: () -> Unit,
 ) {
@@ -88,66 +97,45 @@ fun BackupScreen(
     val isRu = LocalIsRussian.current
     val coroutineScope = rememberCoroutineScope()
     var backupJsonInput by remember { mutableStateOf("") }
-    var backupPassphrase by remember { mutableStateOf("") }
-    var showBackupPassphrase by remember { mutableStateOf(false) }
-    var pendingEncryptedImportText by rememberSaveable { mutableStateOf<String?>(null) }
-    var decryptPassphraseInput by remember { mutableStateOf("") }
-    var pendingFilePayload by remember { mutableStateOf<String?>(null) }
-    var pendingExportKind by rememberSaveable { mutableStateOf<String?>(null) }
-
-    fun triggerImport(rawContent: String) {
-        if (BackupCodec.isEncryptedBackup(rawContent)) {
-            val existingPass = backupPassphrase.trim()
-            if (existingPass.isNotEmpty()) {
-                onImportBackup(rawContent, existingPass)
-            } else {
-                decryptPassphraseInput = ""
-                pendingEncryptedImportText = rawContent
-            }
+    var localPendingFilePayload by remember { mutableStateOf<String?>(null) }
+    fun storeFilePayload(payload: String?) {
+        if (onStorePendingFilePayload != null) {
+            onStorePendingFilePayload(payload)
         } else {
-            onImportBackup(rawContent, null)
+            localPendingFilePayload = payload
         }
     }
-
-    fun writePayloadToUri(uri: android.net.Uri, payload: String, successResId: Int) {
-        coroutineScope.launch {
-            val res = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(payload.toByteArray(Charsets.UTF_8))
-                    } ?: error("Cannot open output stream")
-                }
-            }
-            res.onSuccess {
-                onShowMessage(context.getString(successResId))
-            }.onFailure { err ->
-                onShowMessage(context.getString(R.string.backup_write_error, err.message.orEmpty()))
-            }
+    fun consumeFilePayload(): String? {
+        return if (onConsumePendingFilePayload != null) {
+            onConsumePendingFilePayload()
+        } else {
+            val payload = localPendingFilePayload
+            localPendingFilePayload = null
+            payload
         }
     }
-
-    fun resolvePendingPayload(kind: String?, cached: String?, onReady: (String) -> Unit) {
-        if (cached != null) {
-            onReady(cached)
-            return
-        }
-        when (kind) {
-            "FULL" -> onExportBackup(backupPassphrase.trim().ifEmpty { null }) { json -> onReady(json) }
-            "OFFICIAL" -> onExportOfficialBackup { json -> onReady(json) }
-            "TOKENS" -> onExportRawTokens { raw -> if (raw.isNotBlank()) onReady(raw) }
-        }
-    }
+    var exportPassVisible by remember { mutableStateOf(false) }
+    var importPassInput by remember(pendingEncryptedImportText) { mutableStateOf("") }
+    var importPassVisible by remember { mutableStateOf(false) }
 
     val saveJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
     ) { uri ->
-        val cachedPayload = pendingFilePayload
-        val exportKind = pendingExportKind
-        pendingFilePayload = null
-        pendingExportKind = null
-        if (uri != null) {
-            resolvePendingPayload(exportKind, cachedPayload) { payload ->
-                writePayloadToUri(uri, payload, R.string.backup_saved_msg)
+        val payload = consumeFilePayload()
+        if (uri != null && payload != null) {
+            coroutineScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot open output stream")
+                    }
+                }
+                res.onSuccess {
+                    onShowMessage(context.getString(R.string.backup_saved_msg))
+                }.onFailure { err ->
+                    onShowMessage(context.getString(R.string.backup_write_error, err.message.orEmpty()))
+                }
             }
         }
     }
@@ -155,13 +143,21 @@ fun BackupScreen(
     val saveTextLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri ->
-        val cachedPayload = pendingFilePayload
-        val exportKind = pendingExportKind
-        pendingFilePayload = null
-        pendingExportKind = null
-        if (uri != null) {
-            resolvePendingPayload(exportKind ?: "TOKENS", cachedPayload) { payload ->
-                writePayloadToUri(uri, payload, R.string.backup_tokens_saved_msg)
+        val payload = consumeFilePayload()
+        if (uri != null && payload != null) {
+            coroutineScope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot open output stream")
+                    }
+                }
+                res.onSuccess {
+                    onShowMessage(context.getString(R.string.backup_tokens_saved_msg))
+                }.onFailure { err ->
+                    onShowMessage(context.getString(R.string.backup_write_error, err.message.orEmpty()))
+                }
             }
         }
     }
@@ -173,19 +169,18 @@ fun BackupScreen(
             coroutineScope.launch {
                 val res = withContext(Dispatchers.IO) {
                     runCatching {
-                        val maxImportBytes = 4 * 1024 * 1024
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            val out = java.io.ByteArrayOutputStream()
+                            val out = ByteArrayOutputStream()
                             val buf = ByteArray(8192)
                             var total = 0
                             while (true) {
-                                val n = input.read(buf)
-                                if (n <= 0) break
-                                total += n
-                                if (total > maxImportBytes) {
-                                    error("File exceeds 4 MB limit")
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > MAX_BACKUP_FILE_BYTES) {
+                                    error(tr(isRu, "Файл превышает лимит 5 МБ", "File exceeds 5 MB limit"))
                                 }
-                                out.write(buf, 0, n)
+                                out.write(buf, 0, read)
                             }
                             out.toString(Charsets.UTF_8.name())
                         } ?: error("Cannot open input stream")
@@ -195,8 +190,8 @@ fun BackupScreen(
                     if (content.isBlank()) {
                         onShowMessage(context.getString(R.string.backup_file_empty_msg))
                     } else {
-                        backupJsonInput = content
-                        triggerImport(content)
+                        backupJsonInput = content.take(200_000)
+                        onImportBackup(content, null)
                     }
                 }.onFailure { err ->
                     onShowMessage(context.getString(R.string.backup_read_error, err.message.orEmpty()))
@@ -231,6 +226,7 @@ fun BackupScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -264,46 +260,42 @@ fun BackupScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = tr("1. Полная копия (JSON / AES-256)", "1. Full client backup (JSON / AES-256)"),
+                            text = tr("1. Полная копия (JSON / AES-256-GCM)", "1. Full client backup (JSON / AES-256-GCM)"),
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
                             text = tr(
-                                "Задайте пароль (от 4 символов), чтобы зашифровать токены и пароль точки доступа через AES-256-GCM. Без пароля сохраняются только настройки — токены и пароли автоматически вырезаются.",
-                                "Set a passphrase (4+ chars) to encrypt tokens and hotspot password with AES-256-GCM. Without a passphrase, only settings are exported and all secrets are stripped.",
+                                "Задайте пароль, чтобы зашифровать копию (AES-256-GCM) вместе с токенами и паролем точки доступа. Без пароля секреты автоматически вырезаются из открытого JSON.",
+                                "Set a passphrase to encrypt the backup (AES-256-GCM) with all tokens and hotspot password. Without a passphrase, secrets are stripped from plaintext JSON.",
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedTextField(
                             value = backupPassphrase,
-                            onValueChange = { backupPassphrase = it },
+                            onValueChange = onBackupPassphraseChange,
+                            label = { Text(tr("Пароль шифрования (опционально)", "Encryption passphrase (optional)")) },
                             singleLine = true,
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = null,
-                                )
-                            },
-                            trailingIcon = {
-                                IconButton(onClick = { showBackupPassphrase = !showBackupPassphrase }) {
-                                    Icon(
-                                        imageVector = if (showBackupPassphrase) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = tr("Показать или скрыть пароль", "Show or hide passphrase"),
-                                    )
-                                }
-                            },
-                            visualTransformation = if (showBackupPassphrase) {
+                            leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                            visualTransformation = if (exportPassVisible) {
                                 VisualTransformation.None
                             } else {
                                 PasswordVisualTransformation()
                             },
-                            label = {
-                                Text(tr("Пароль шифрования (опционально)", "Encryption passphrase (optional)"))
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { exportPassVisible = !exportPassVisible },
+                                    modifier = Modifier.testTag("backup_passphrase_visibility"),
+                                ) {
+                                    Icon(
+                                        imageVector = if (exportPassVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = tr("Показать или скрыть пароль", "Show or hide passphrase"),
+                                    )
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("backup_passphrase_input"),
+                                .testTag("backup_export_passphrase_input"),
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -316,13 +308,13 @@ fun BackupScreen(
                                 testTag = "backup_export_file_v8_button",
                                 onClick = {
                                     hapticEngine.performSuccess(view)
-                                    val pass = backupPassphrase.trim().ifEmpty { null }
+                                    val pass = backupPassphrase.trim().ifBlank { null }
                                     onExportBackup(pass) { json ->
                                         backupJsonInput = json
-                                        pendingFilePayload = json
-                                        pendingExportKind = "FULL"
-                                        val fileName = if (pass != null) "fptn_backup_encrypted.json" else "fptn_settings_backup.json"
-                                        saveJsonLauncher.launch(fileName)
+                                        storeFilePayload(json)
+                                        saveJsonLauncher.launch(
+                                            if (pass != null) "fptn_backup_encrypted.json" else "fptn_backup.json",
+                                        )
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
@@ -334,17 +326,11 @@ fun BackupScreen(
                                 testTag = "backup_export_button",
                                 onClick = {
                                     hapticEngine.performSuccess(view)
-                                    val pass = backupPassphrase.trim().ifEmpty { null }
+                                    val pass = backupPassphrase.trim().ifBlank { null }
                                     onExportBackup(pass) { json ->
                                         backupJsonInput = json
-                                        ClipboardHelper.copyText(context, "FPTN Backup", json)
-                                        onShowMessage(
-                                            if (pass != null) {
-                                                tr(isRu, "Зашифрованная копия (AES-256) скопирована", "Encrypted backup (AES-256) copied")
-                                            } else {
-                                                tr(isRu, "Настройки скопированы (без секретов)", "Settings backup copied (secrets redacted)")
-                                            },
-                                        )
+                                        ClipboardHelper.copyText(context, "FPTN Backup", json, isSensitive = true)
+                                        onShowMessage(tr(isRu, "Резервная копия скопирована", "Backup copied to clipboard"))
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
@@ -377,8 +363,7 @@ fun BackupScreen(
                                     hapticEngine.performSuccess(view)
                                     onExportOfficialBackup { json ->
                                         backupJsonInput = json
-                                        pendingFilePayload = json
-                                        pendingExportKind = "OFFICIAL"
+                                        storeFilePayload(json)
                                         saveJsonLauncher.launch("fptn_official.json")
                                     }
                                 },
@@ -393,7 +378,7 @@ fun BackupScreen(
                                     hapticEngine.performSuccess(view)
                                     onExportOfficialBackup { json ->
                                         backupJsonInput = json
-                                        ClipboardHelper.copyText(context, "FPTN Official Backup", json)
+                                        ClipboardHelper.copyText(context, "FPTN Official Backup", json, isSensitive = true)
                                         onShowMessage(tr(isRu, "Копия в формате FPTN скопирована", "Official FPTN backup copied"))
                                     }
                                 },
@@ -424,8 +409,7 @@ fun BackupScreen(
                                         onShowMessage(tr(isRu, "Нет сохранённых токенов", "No saved tokens"))
                                     } else {
                                         backupJsonInput = raw
-                                        pendingFilePayload = raw
-                                        pendingExportKind = "TOKENS"
+                                        storeFilePayload(raw)
                                         saveTextLauncher.launch("fptn_tokens.txt")
                                     }
                                 }
@@ -444,7 +428,7 @@ fun BackupScreen(
                                         onShowMessage(tr(isRu, "Нет сохранённых токенов", "No saved tokens"))
                                     } else {
                                         backupJsonInput = raw
-                                        ClipboardHelper.copyText(context, "FPTN Tokens", raw)
+                                        ClipboardHelper.copyText(context, "FPTN Tokens", raw, isSensitive = true)
                                         onShowMessage(tr(isRu, "Токены скопированы", "Tokens copied to clipboard"))
                                     }
                                 }
@@ -463,8 +447,8 @@ fun BackupScreen(
                     )
                     Text(
                         text = tr(
-                            "Поддерживаются полные копии, JSON официального FPTN и списки токенов.",
-                            "Supports full client backups, official FPTN JSON, and raw token lists.",
+                            "Поддерживаются зашифрованные и обычные полные копии, JSON официального FPTN и списки токенов.",
+                            "Supports encrypted and plain full backups, official FPTN JSON, and raw token lists.",
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -514,7 +498,7 @@ fun BackupScreen(
                             testTag = "backup_import_button",
                             onClick = {
                                 hapticEngine.performSuccess(view)
-                                triggerImport(backupJsonInput)
+                                onImportBackup(backupJsonInput, null)
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -525,50 +509,61 @@ fun BackupScreen(
         }
     }
 
-    pendingEncryptedImportText?.let { encryptedText ->
+    if (pendingEncryptedImportText != null) {
         AlertDialog(
-            onDismissRequest = { pendingEncryptedImportText = null },
-            title = { Text(tr("Пароль резервной копии", "Backup passphrase")) },
+            onDismissRequest = onDismissEncryptedImport,
+            icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+            title = { Text(tr("Зашифрованная копия", "Encrypted backup")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = tr(
-                            "Эта копия зашифрована (AES-256-GCM). Введите пароль, заданный при экспорте.",
-                            "This backup is encrypted (AES-256-GCM). Enter the passphrase used during export.",
+                            "Введите пароль, указанный при создании этой резервной копии.",
+                            "Enter the passphrase used when creating this backup.",
                         ),
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
-                        value = decryptPassphraseInput,
-                        onValueChange = { decryptPassphraseInput = it },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        value = importPassInput,
+                        onValueChange = { importPassInput = it },
                         label = { Text(tr("Пароль", "Passphrase")) },
+                        singleLine = true,
+                        visualTransformation = if (importPassVisible) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { importPassVisible = !importPassVisible }) {
+                                Icon(
+                                    imageVector = if (importPassVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = tr("Показать или скрыть пароль", "Show or hide passphrase"),
+                                )
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("backup_decrypt_passphrase_input"),
+                            .testTag("backup_import_passphrase_input"),
                     )
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = decryptPassphraseInput.isNotBlank(),
+                    enabled = importPassInput.isNotBlank(),
                     onClick = {
-                        val pass = decryptPassphraseInput.trim()
-                        pendingEncryptedImportText = null
-                        decryptPassphraseInput = ""
-                        onImportBackup(encryptedText, pass)
+                        hapticEngine.performConfirm(view)
+                        onImportBackup(pendingEncryptedImportText, importPassInput)
                     },
+                    modifier = Modifier.testTag("backup_import_passphrase_confirm"),
                 ) {
                     Text(tr("Расшифровать", "Decrypt"))
                 }
             },
             dismissButton = {
                 TextButton(
-                    onClick = {
-                        pendingEncryptedImportText = null
-                        decryptPassphraseInput = ""
-                    },
+                    onClick = onDismissEncryptedImport,
+                    modifier = Modifier.testTag("backup_import_passphrase_cancel"),
                 ) {
                     Text(tr("Отмена", "Cancel"))
                 }

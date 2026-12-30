@@ -184,28 +184,25 @@ fun HomeCustomizeSheet(
     var searchQuery by remember { mutableStateOf("") }
 
     val allEligibleTiles = remember(isRootAvailable) {
-        HomeQuickTileId.entries.filter {
-            it != HomeQuickTileId.WEATHER_EFFECT &&
-                it != HomeQuickTileId.SOLAR_GLASS &&
-                (!it.requiresRoot || isRootAvailable)
-        }
+        HomeQuickTileId.entries.filter { !it.requiresRoot || isRootAvailable }
     }
     val activeSet = remember(activeTiles) { activeTiles.toSet() }
 
-    val localizedTileMeta = allEligibleTiles.associateWith { tile ->
-        tile.localizedTitle().lowercase() to tile.localizedDescription().lowercase()
+    val localizedSearchPairs = allEligibleTiles.map { tile ->
+        tile to (
+            tile.localizedTitle().lowercase() + " " +
+                tile.localizedDescription().lowercase() + " " +
+                tile.title.lowercase() + " " +
+                tile.description.lowercase()
+            )
     }
-    val filteredCatalog = remember(allEligibleTiles, selectedCategory, searchQuery, localizedTileMeta) {
+
+    val filteredCatalog = remember(localizedSearchPairs, selectedCategory, searchQuery) {
         val q = searchQuery.trim().lowercase()
-        allEligibleTiles.filter { tile ->
+        localizedSearchPairs.mapNotNull { (tile, haystack) ->
             val catOk = selectedCategory == QuickTileCategory.ALL || tile.category() == selectedCategory
-            if (!catOk) return@filter false
-            if (q.isEmpty()) return@filter true
-            val (locTitle, locDesc) = localizedTileMeta[tile] ?: ("" to "")
-            locTitle.contains(q) ||
-                locDesc.contains(q) ||
-                tile.title.lowercase().contains(q) ||
-                tile.description.lowercase().contains(q)
+            if (!catOk) return@mapNotNull null
+            if (q.isEmpty() || haystack.contains(q)) tile else null
         }
     }
 

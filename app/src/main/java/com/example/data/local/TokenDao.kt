@@ -53,10 +53,10 @@ interface TokenDao {
     suspend fun updateServerPing(serverId: Long, pingMs: Int?, timestamp: Long)
 
     @Transaction
-    suspend fun updateServerPings(updates: Map<Long, Int?>, timestamp: Long) {
-        for ((serverId, pingMs) in updates) {
+    suspend fun updateServerPings(pings: Map<Long, Int?>, timestamp: Long) {
+        for ((serverId, rtt) in pings) {
             if (serverId > 0L) {
-                updateServerPing(serverId, pingMs, timestamp)
+                updateServerPing(serverId, rtt, timestamp)
             }
         }
     }

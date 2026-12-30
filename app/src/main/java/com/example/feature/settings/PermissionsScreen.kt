@@ -1,8 +1,10 @@
 package com.example.feature.settings
 
 import android.Manifest
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -57,6 +59,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -163,6 +166,35 @@ fun openSystemVpnSettings(context: Context): Boolean {
     }.getOrDefault(false)
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun openAppNotificationSettings(context: Context): Boolean {
+    val notifIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    } else {
+        null
+    }
+    if (notifIntent != null && runCatching { context.startActivity(notifIntent); true }.getOrDefault(false)) {
+        return true
+    }
+    return runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        true
+    }.getOrDefault(false)
+}
+
 /**
  * Displays runtime status and request triggers for VPN profile, notifications, battery exemption, and Root.
  */
@@ -191,50 +223,16 @@ fun PermissionsScreen(
 
     var vpnGranted by remember { mutableStateOf(checkVpn()) }
     var notifGranted by remember { mutableStateOf(checkNotif()) }
-    var hasRequestedNotif by rememberSaveable { mutableStateOf(false) }
+    var notifPermanentlyDenied by rememberSaveable { mutableStateOf(false) }
     var batteryUnrestricted by remember { mutableStateOf(checkBattery()) }
     var showBatteryGuide by remember { mutableStateOf(!batteryUnrestricted) }
-
-    fun findHostActivity(): android.app.Activity? {
-        var ctx = context
-        while (ctx is android.content.ContextWrapper) {
-            if (ctx is android.app.Activity) return ctx
-            ctx = ctx.baseContext
-        }
-        return null
-    }
-
-    fun openNotificationSettings() {
-        val opened = runCatching {
-            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                }
-            } else {
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.fromParts("package", context.packageName, null)
-                }
-            }.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
-        if (!opened) {
-            runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                        data = Uri.fromParts("package", context.packageName, null)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    },
-                )
-            }
-        }
-    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vpnGranted = checkVpn()
                 notifGranted = checkNotif()
+                if (notifGranted) notifPermanentlyDenied = false
                 batteryUnrestricted = checkBattery()
                 if (batteryUnrestricted) showBatteryGuide = false
             }
@@ -254,29 +252,19 @@ fun PermissionsScreen(
         )
     }
 
-    val notifDisabledInSettingsMsg = tr(
-        "Уведомления запрещены в системе. Открываем настройки приложения…",
-        "Notifications are disabled in Android settings. Opening app settings…",
-    )
-
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         notifGranted = granted
-        hasRequestedNotif = true
         if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val activity = findHostActivity()
-            val canAskAgain = activity?.let {
-                androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                    it,
-                    Manifest.permission.POST_NOTIFICATIONS,
-                )
-            } ?: false
+            val activity = context.findActivity()
+            val canAskAgain = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
             if (!canAskAgain) {
-                onShowMessage(notifDisabledInSettingsMsg)
-                openNotificationSettings()
-                return@rememberLauncherForActivityResult
+                notifPermanentlyDenied = true
             }
+        } else {
+            notifPermanentlyDenied = false
         }
         onShowMessage(
             context.getString(
@@ -343,25 +331,19 @@ fun PermissionsScreen(
                     status = stringResource(
                         if (notifGranted) R.string.perm_status_granted else R.string.perm_notif_needed,
                     ),
-                    actionLabel = stringResource(
-                        if (notifGranted) R.string.perm_status_granted else R.string.perm_action_allow,
-                    ),
+                    actionLabel = when {
+                        notifGranted -> stringResource(R.string.perm_status_granted)
+                        notifPermanentlyDenied -> stringResource(R.string.perm_action_open)
+                        else -> stringResource(R.string.perm_action_allow)
+                    },
                     actionEnabled = !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
                     testTag = "perm_notif_button",
                     onAction = {
                         hapticEngine.performNavigationClick(view)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            val activity = findHostActivity()
-                            val showRationale = activity?.let {
-                                androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
-                                    it,
-                                    Manifest.permission.POST_NOTIFICATIONS,
-                                )
-                            } ?: false
-                            if (hasRequestedNotif && !showRationale) {
-                                openNotificationSettings()
+                            if (notifPermanentlyDenied) {
+                                openAppNotificationSettings(context)
                             } else {
-                                hasRequestedNotif = true
                                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         }

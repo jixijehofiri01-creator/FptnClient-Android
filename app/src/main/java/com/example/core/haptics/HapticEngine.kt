@@ -24,8 +24,14 @@ class HapticEngine(
     private val appContext: Context = context.applicationContext ?: context
     private val vibrator: Vibrator? = resolveVibrator(appContext)
     private val primitiveSupportCache = java.util.concurrent.ConcurrentHashMap<Int, Boolean>()
-    @Volatile
-    private var cachedAmplitudeControl: Boolean? = null
+    private val hasAmplitudeControlCached: Boolean by lazy {
+        val vib = vibrator ?: return@lazy false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { vib.hasAmplitudeControl() }.getOrDefault(false)
+        } else {
+            false
+        }
+    }
     private var lastPullTickStep: Int = -1
     private var lastRaindropHapticAtMs: Long = 0L
     private var lastDisconnectingHapticAtMs: Long = 0L
@@ -980,32 +986,16 @@ class HapticEngine(
 
     private fun isPrimitiveSupported(vib: Vibrator, primitiveId: Int): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        primitiveSupportCache[primitiveId]?.let { return it }
-        val supported = runCatching {
-            vib.arePrimitivesSupported(primitiveId).firstOrNull() == true
-        }.getOrDefault(false)
-        primitiveSupportCache[primitiveId] = supported
-        return supported
+        return primitiveSupportCache.getOrPut(primitiveId) {
+            runCatching { vib.arePrimitivesSupported(primitiveId).firstOrNull() == true }
+                .getOrDefault(false)
+        }
     }
 
     @android.annotation.SuppressLint("WrongConstant")
     private fun areAllPrimitivesSupported(vib: Vibrator, primitives: IntArray): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        for (primitiveId in primitives) {
-            if (!isPrimitiveSupported(vib, primitiveId)) return false
-        }
-        return true
-    }
-
-    private fun hasAmplitudeControlCached(vib: Vibrator): Boolean {
-        cachedAmplitudeControl?.let { return it }
-        val supported = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            runCatching { vib.hasAmplitudeControl() }.getOrDefault(false)
-        } else {
-            false
-        }
-        cachedAmplitudeControl = supported
-        return supported
+        return primitives.all { primitiveId -> isPrimitiveSupported(vib, primitiveId) }
     }
 
     private fun vibrateWithTouchAttributes(vib: Vibrator, effect: VibrationEffect) {
@@ -1035,7 +1025,7 @@ class HapticEngine(
         if (!canVibrateNow()) return
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val effect = if (hasAmplitudeControlCached(vib)) {
+                val effect = if (hasAmplitudeControlCached) {
                     VibrationEffect.createWaveform(timings, amplitudes, -1)
                 } else {
                     VibrationEffect.createOneShot(timings.sum().coerceAtMost(40L), VibrationEffect.DEFAULT_AMPLITUDE)

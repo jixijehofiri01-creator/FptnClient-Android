@@ -181,7 +181,7 @@ data class CountryDpiProfile(
                 id = "global_stealth",
                 flagEmoji = "🌐",
                 titleRu = "Максимум (поездки)",
-                titleEn = "Global Stealth",
+                titleEn = "Global Standard",
                 dpiBadgeRu = "Safari Reality ×3",
                 dpiBadgeEn = "Safari Reality ×3",
                 descriptionRu = "Универсальный профиль для сложных отельных и корпоративных Wi-Fi и роуминга: отпечаток Safari Reality, 3 скользящих канала и MTU 1360 без изменения вашего региона.",

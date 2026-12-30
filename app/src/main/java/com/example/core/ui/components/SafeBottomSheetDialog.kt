@@ -145,7 +145,8 @@ private fun ConfigureEdgeToEdgeDialogWindow(crossWindowBlurEnabled: Boolean) {
         )
         dialogWindow.addFlags(
             WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             dialogWindow.attributes = dialogWindow.attributes.apply {
@@ -165,6 +166,7 @@ private fun ConfigureEdgeToEdgeDialogWindow(crossWindowBlurEnabled: Boolean) {
         dialogWindow.statusBarColor = AndroidColor.TRANSPARENT
         @Suppress("DEPRECATION")
         dialogWindow.navigationBarColor = AndroidColor.TRANSPARENT
+        applyWindowBackdropBlur(dialogWindow, glassConfig, crossWindowBlurEnabled)
     }
 }
 
@@ -210,11 +212,11 @@ fun SafeBottomSheetDialog(
         val density = LocalDensity.current
         val scope = rememberCoroutineScope()
 
-        // Guaranteed clearance above 3-button (48dp+) and gesture (24-36dp) nav bars on all ROMs
-        val effectiveNavBottom = maxOf(hostNavBottom, dialogNavBottom, 52.dp)
+        // Respect physical 3-button (48dp+) and gesture (24-36dp) nav bars with generous visual breathing room
+        val effectiveNavBottom = maxOf(hostNavBottom, dialogNavBottom, 28.dp)
         val effectiveTopInset = maxOf(hostTopInset, dialogTopInset, 24.dp)
 
-        val enterSlidePx = with(density) { 28.dp.toPx() }
+        val enterSlidePx = with(density) { 36.dp.toPx() }
         val dismissThresholdPx = with(density) { 88.dp.toPx() }
         val sheetOffsetY = remember { Animatable(if (reducedMotion) 0f else enterSlidePx) }
         val enterAlpha = remember { Animatable(0f) }
@@ -223,7 +225,7 @@ fun SafeBottomSheetDialog(
             launch {
                 enterAlpha.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = if (reducedMotion) 80 else 130, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = if (reducedMotion) 90 else 150, easing = FastOutSlowInEasing),
                 )
             }
             if (!reducedMotion) {
@@ -237,13 +239,11 @@ fun SafeBottomSheetDialog(
         }
 
         val dragDismissProgress = (sheetOffsetY.value / (dismissThresholdPx * 2.2f)).coerceIn(0f, 1f)
-        val scrimAlpha = (0.48f * enterAlpha.value * (1f - dragDismissProgress * 0.65f)).coerceIn(0f, 0.48f)
+        val scrimAlpha = (0.50f * enterAlpha.value * (1f - dragDismissProgress * 0.65f)).coerceIn(0f, 0.50f)
 
         CompositionLocalProvider(LocalCrossWindowBlurAvailable provides crossWindowBlurEnabled) {
-            val resolvedBorder = androidx.compose.foundation.BorderStroke(
-                width = 0.9.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
-            )
+            val resolvedSurfaceColor = glassContainerColor(surfaceColor, elevated = true)
+            val resolvedBorder = glassBorderStroke()
 
             BoxWithConstraints(
                 modifier = Modifier
@@ -258,10 +258,8 @@ fun SafeBottomSheetDialog(
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 val isTablet = this.maxWidth >= 600.dp
-                // Lift the entire mobile sheet cleanly above the system navigation bar (+24dp visible air gap)
-                val sheetBottomMargin = if (isTablet) effectiveNavBottom + 20.dp else effectiveNavBottom + 24.dp
-                val internalBottomPad = 14.dp
-                val availableHeight = (this.maxHeight - effectiveTopInset - sheetBottomMargin - 20.dp)
+                val bottomClearance = if (isTablet) 18.dp else effectiveNavBottom + 22.dp
+                val availableHeight = (this.maxHeight - effectiveTopInset - bottomClearance - 16.dp)
                     .coerceAtLeast(220.dp)
                 val sheetContentMaxHeight = (availableHeight * maxHeightFraction).coerceAtLeast(220.dp)
 
@@ -272,23 +270,18 @@ fun SafeBottomSheetDialog(
                             start = 20.dp,
                             end = 20.dp,
                             top = effectiveTopInset + 12.dp,
-                            bottom = sheetBottomMargin,
+                            bottom = effectiveNavBottom + 16.dp,
                         )
                         .fillMaxWidth()
                         .widthIn(max = maxWidth)
-                        .heightIn(max = sheetContentMaxHeight)
+                        .heightIn(max = sheetContentMaxHeight + bottomClearance)
                 } else {
                     modifier
                         .align(Alignment.BottomCenter)
-                        .padding(
-                            start = 10.dp,
-                            end = 10.dp,
-                            top = effectiveTopInset + 16.dp,
-                            bottom = sheetBottomMargin,
-                        )
+                        .padding(top = effectiveTopInset + 16.dp)
                         .fillMaxWidth()
                         .widthIn(max = maxWidth)
-                        .heightIn(max = sheetContentMaxHeight)
+                        .heightIn(max = (sheetContentMaxHeight + bottomClearance).coerceAtMost(this.maxHeight - effectiveTopInset - 16.dp))
                 }
 
                 Surface(
@@ -305,16 +298,21 @@ fun SafeBottomSheetDialog(
                             }
                         }
                         .let { if (containerTestTag != null) it.testTag(containerTestTag) else it }
+                        .glassSurfaceEffect(cornerRadius = 28.dp, tier = GlassTier.ELEVATED)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {},
                         ),
-                    shape = RoundedCornerShape(28.dp),
-                    color = surfaceColor,
+                    shape = if (isTablet) {
+                        RoundedCornerShape(28.dp)
+                    } else {
+                        RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+                    },
+                    color = resolvedSurfaceColor,
                     border = resolvedBorder,
                     tonalElevation = 6.dp,
-                    shadowElevation = 14.dp,
+                    shadowElevation = 16.dp,
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -373,8 +371,8 @@ fun SafeBottomSheetDialog(
                                 )
                             }
                         }
-                        // Weighted content slot ensures the footer and internal bottom padding stay
-                        // cleanly framed well above Android's navigation bar on every screen size.
+                        // Weighted content slot ensures the non-weighted bottom clearance Spacer below
+                        // is ALWAYS reserved FIRST so sheet lists/buttons can NEVER touch the system nav bar.
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -385,7 +383,7 @@ fun SafeBottomSheetDialog(
                         Spacer(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(internalBottomPad),
+                                .height(bottomClearance),
                         )
                     }
                 }
@@ -424,7 +422,7 @@ fun SafeCenteredModalDialog(
         ConfigureEdgeToEdgeDialogWindow(crossWindowBlurEnabled)
 
         val (dialogNavBottom, dialogTopInset) = rememberPhysicalSystemInsets()
-        val effectiveNavBottom = maxOf(hostNavBottom, dialogNavBottom, 52.dp)
+        val effectiveNavBottom = maxOf(hostNavBottom, dialogNavBottom, 48.dp)
         val effectiveTopInset = maxOf(hostTopInset, dialogTopInset, 20.dp)
 
         val enterAlpha = remember { Animatable(0f) }
@@ -433,7 +431,7 @@ fun SafeCenteredModalDialog(
             launch {
                 enterAlpha.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = if (reducedMotion) 100 else 160, easing = FastOutSlowInEasing),
+                    animationSpec = tween(durationMillis = if (reducedMotion) 110 else 190, easing = FastOutSlowInEasing),
                 )
             }
             if (!reducedMotion) {
@@ -447,15 +445,13 @@ fun SafeCenteredModalDialog(
         }
 
         CompositionLocalProvider(LocalCrossWindowBlurAvailable provides crossWindowBlurEnabled) {
-            val resolvedBorder = androidx.compose.foundation.BorderStroke(
-                width = 0.9.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
-            )
+            val resolvedSurfaceColor = glassContainerColor(surfaceColor, elevated = true)
+            val resolvedBorder = glassBorderStroke()
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.50f * enterAlpha.value))
+                    .background(Color.Black.copy(alpha = 0.52f * enterAlpha.value))
                     .imePadding()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -466,7 +462,7 @@ fun SafeCenteredModalDialog(
                         start = 12.dp,
                         end = 12.dp,
                         top = effectiveTopInset + 12.dp,
-                        bottom = effectiveNavBottom + 24.dp,
+                        bottom = effectiveNavBottom + 16.dp,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -482,6 +478,7 @@ fun SafeCenteredModalDialog(
                         }
                     }
                     .let { m -> if (containerTestTag != null) m.testTag(containerTestTag) else m }
+                    .glassSurfaceEffect(cornerRadius = 28.dp, tier = GlassTier.ELEVATED)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -491,10 +488,10 @@ fun SafeCenteredModalDialog(
                 Surface(
                     modifier = baseModifier,
                     shape = RoundedCornerShape(28.dp),
-                    color = surfaceColor,
+                    color = resolvedSurfaceColor,
                     border = resolvedBorder,
                     tonalElevation = 8.dp,
-                    shadowElevation = 14.dp,
+                    shadowElevation = 16.dp,
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         content()

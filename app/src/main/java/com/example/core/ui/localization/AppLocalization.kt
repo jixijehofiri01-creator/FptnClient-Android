@@ -235,23 +235,23 @@ fun DnsMode.localizedShortTitle(): String = when (this) {
 @Composable
 fun DnsMode.localizedSubtitle(): String = when (this) {
     DnsMode.AUTO_VPN -> tr("DNS сервера FPTN с минимальной задержкой", "FPTN server DNS with minimal latency")
-    DnsMode.SMART_DNS_DOH -> tr("Внешние DoH-резолверы внутри туннеля", "External DoH resolvers inside the tunnel")
+    DnsMode.SMART_DNS_DOH -> tr("Специальные DoH-резолверы внутри туннеля", "Custom DoH resolvers inside the tunnel")
     DnsMode.ADBLOCK_DNS -> tr("Фильтрация рекламы и трекеров через dns.adguard-dns.com", "Block ads and trackers via dns.adguard-dns.com")
     DnsMode.CUSTOM_IPV4 -> tr("Основной и резервный IPv4-серверы без DoH-прокси", "Primary and secondary IPv4 servers without DoH proxy")
 }
 
 @Composable
 fun DnsCategory.localizedTitle(): String = when (this) {
-    DnsCategory.INTERNATIONAL -> tr("Международные домены", "International domains")
-    DnsCategory.RU_ZONE -> tr("Доменная зона .ru", ".ru zone")
+    DnsCategory.INTERNATIONAL_SMART -> tr("Международные домены", "International domains")
+    DnsCategory.RU_ZONE_SMART -> tr("Доменная зона .ru", ".ru zone")
     DnsCategory.PUBLIC_RESERVE -> tr("Базовые и резервные", "Public & fallback")
     DnsCategory.CUSTOM -> tr("Пользовательские", "Custom")
 }
 
 @Composable
 fun DnsCategory.localizedDescription(): String = when (this) {
-    DnsCategory.INTERNATIONAL -> tr("Международные DoH-резолверы вне зоны .ru", "International non-.ru DoH resolvers")
-    DnsCategory.RU_ZONE -> tr("Серверы в зоне .ru с низким откликом из РФ", "Low-latency .ru resolvers")
+    DnsCategory.INTERNATIONAL_SMART -> tr("Резолверы вне зоны .ru для зарубежных сервисов", "Non-.ru resolvers for international services")
+    DnsCategory.RU_ZONE_SMART -> tr("Серверы в зоне .ru с низким откликом из РФ", "Low-latency .ru resolvers")
     DnsCategory.PUBLIC_RESERVE -> tr("Глобальные DoH-резолверы (Cloudflare, Google, AdGuard)", "Global DoH resolvers (Cloudflare, Google, AdGuard)")
     DnsCategory.CUSTOM -> tr("Добавленные вручную DoH, DoT или IPv4 серверы", "User-added DoH, DoT, or IPv4 servers")
 }
@@ -405,7 +405,7 @@ fun HomeQuickTileId.localizedTitle(): String = when (this) {
     HomeQuickTileId.SMART_DNS -> tr("Свой DNS", "Custom DNS")
     HomeQuickTileId.STALL_WATCHDOG -> tr("Стабильность подключения", "Connection stability")
     HomeQuickTileId.MTU -> tr("Размер MTU", "MTU size")
-    HomeQuickTileId.ROOT_STEALTH -> "Root Stealth (fptn0)"
+    HomeQuickTileId.ROOT_STEALTH -> tr("Root-режим (fptn0)", "Root mode (fptn0)")
     HomeQuickTileId.SMART_RF -> tr("Обход РФ", "RU bypass")
     HomeQuickTileId.AUTO_SWITCH_PRESET -> tr("Авто-пресет", "Auto preset")
     HomeQuickTileId.SPLIT_APPS -> tr("Приложения", "Split apps")
@@ -513,8 +513,7 @@ fun Season.localizedTitle(): String = when (this) {
 
 @Composable
 fun BackupFormat.localizedTitle(): String = when (this) {
-    BackupFormat.ENCRYPTED_FULL -> tr("Зашифрованный бэкап (AES-256-GCM)", "Encrypted backup (AES-256-GCM)")
-    BackupFormat.FULL_CLIENT -> tr("Полный бэкап настроек (без секретов)", "Full settings backup (redacted)")
+    BackupFormat.FULL_CLIENT -> tr("Полная резервная копия (v14)", "Full client backup (v14)")
     BackupFormat.OFFICIAL_COMPATIBLE -> tr("Совместимый формат FPTN", "Official FPTN-compatible format")
     BackupFormat.RAW_TOKENS -> tr("Токены FPTN", "FPTN tokens")
 }
@@ -546,16 +545,16 @@ fun SavedDnsEntry.localizedSubtitle(): String {
     if (!isBuiltIn) return subtitle
     return when (id) {
         "magic_dns_intl" -> tr("Стабильный международный DoH-резолвер", "Reliable international DoH resolver")
-        "bezmezhau_dns" -> tr("Международный DoH-резолвер для зарубежных сервисов", "International DoH resolver for global services")
+        "bezmezhau_dns" -> tr("Зарубежные сервисы и медиа", "International services and media")
         "astracat_commonnet" -> tr("ODoH и фильтрация рекламы", "ODoH and ad filtering")
-        "comss_smart" -> tr("Smart DNS и фильтрация рекламы", "Smart DNS and ad filtering")
+        "comss_smart" -> tr("Умный DNS и фильтрация рекламы", "Smart DNS and ad filtering")
         "wlrus_dns" -> tr("Международный резолвер в зоне .cfd", "International .cfd resolver")
         "malw_smart" -> tr("Доступ к зарубежным сервисам", "Access to international services")
         "mafioznik_dns" -> tr("Альтернативный DNS в зоне .xyz", "Alternative DNS in .xyz")
-        "zapret_mirror_dns" -> tr("Международное зеркало Zapret DNS", "Zapret DNS international mirror")
+        "zapret_mirror_dns" -> tr("Международное зеркало DoH", "International DoH mirror")
         "geohide_eu" -> tr("Европейский узел GeoHide", "GeoHide European node")
         "geohide_us" -> tr("Американский узел GeoHide", "GeoHide US node")
-        "dagami_ru" -> tr("Резолвер в зоне .ru с низким откликом", "Low-latency .ru resolver")
+        "dagami_ru" -> tr("Резолвер в зоне .ru для зарубежных API", ".ru resolver for international APIs")
         "magic_dns_ru" -> tr("Российская ветка MagicDNS", "MagicDNS Russian mirror")
         "astracat_ru" -> tr("Российское зеркало Astracat", "Astracat Russian mirror")
         "cloudflare_doh" -> tr("Глобальный DoH-резолвер", "Global DoH resolver")

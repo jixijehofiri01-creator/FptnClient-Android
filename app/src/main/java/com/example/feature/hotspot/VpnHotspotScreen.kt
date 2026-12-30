@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Router
@@ -867,25 +868,31 @@ fun VpnHotspotScreen(
                                         }
                                     }
 
-                                    val trimmedSsid = customSsidInput.trim()
-                                    val ssidValid = trimmedSsid.isNotEmpty()
-                                    val passwordValid = selectedSecurity == HotspotSecurity.OPEN || customPasswordInput.length >= 8
-                                    val credentialsValid = ssidValid && passwordValid
-                                    if (!credentialsValid && isRootAvailable) {
-                                        Text(
-                                            text = if (!ssidValid) {
-                                                tr("Укажите имя сети (SSID).", "Enter a network name (SSID).")
-                                            } else {
-                                                tr("Пароль WPA2/WPA3 должен содержать минимум 8 символов.", "WPA2/WPA3 password must be at least 8 characters.")
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-
+                                    val invalidSsidMsg = tr(
+                                        "Введите имя сети (SSID) от 1 до 32 байт",
+                                        "Enter a valid network SSID (1–32 bytes)",
+                                    )
+                                    val invalidPassMsg = tr(
+                                        "Пароль WPA2/WPA3 должен содержать от 8 до 63 ASCII-символов",
+                                        "WPA2/WPA3 password must be 8–63 printable ASCII characters",
+                                    )
                                     FilledTonalButton(
-                                        enabled = isRootAvailable && credentialsValid,
+                                        enabled = isRootAvailable,
                                         onClick = {
+                                            val trimmedSsid = customSsidInput.trim()
+                                            val ssidBytes = trimmedSsid.toByteArray(Charsets.UTF_8).size
+                                            val passValid = selectedSecurity == HotspotSecurity.OPEN ||
+                                                (customPasswordInput.length in 8..63 && customPasswordInput.all { it.code in 0x20..0x7E })
+                                            if (ssidBytes !in 1..32) {
+                                                hapticEngine.onConnectionError(view)
+                                                onShowMessage(invalidSsidMsg)
+                                                return@FilledTonalButton
+                                            }
+                                            if (!passValid) {
+                                                hapticEngine.onConnectionError(view)
+                                                onShowMessage(invalidPassMsg)
+                                                return@FilledTonalButton
+                                            }
                                             hapticEngine.performSuccess(view)
                                             onSaveCustomHotspotConfig(
                                                 trimmedSsid,
@@ -1104,7 +1111,7 @@ fun VpnHotspotScreen(
                             onShowMessage(copiedSsidMsg)
                         },
                         onCopyPassphrase = { pass ->
-                            ClipboardHelper.copyText(context, "Hotspot Password", pass)
+                            ClipboardHelper.copyText(context, "Hotspot Password", pass, isSensitive = true)
                             hapticEngine.performSuccess(view)
                             onShowMessage(copiedPassMsg)
                         },
@@ -1165,28 +1172,45 @@ fun VpnHotspotScreen(
 
                 // 6. Unified Open-Source Attribution Card (Mygod/VPNHotspot)
                 item(key = "hotspot_opensource_banner") {
+                    val openLink: (String) -> Unit = { url ->
+                        hapticEngine.performNavigationClick(view)
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                },
+                            )
+                        }
+                    }
                     OpenSourceCreditCard(
                         title = tr(
                             "Реализовано на базе Mygod/VPNHotspot",
                             "Built on open-source Mygod/VPNHotspot",
                         ),
-                        licenseBadge = "OPEN SOURCE • GPL-3.0",
+                        licenseBadge = "OPEN SOURCE • GPL-3.0 • Mygod/VPNHotspot",
                         description = tr(
                             "Механизм раздачи VPN интегрирован напрямую из открытого проекта Mygod/VPNHotspot (цепочки vpnhotspot_fwd / vpnhotspot_masquerade, ip rule pref 17900, подмена TTL/Hop-Limit и Wi-Fi Direct Repeater).",
                             "VPN tethering engine integrated directly from open-source Mygod/VPNHotspot (vpnhotspot_fwd / vpnhotspot_masquerade chains, ip rule pref 17900, TTL/Hop-Limit spoofing, and Wi-Fi Direct Repeater).",
                         ),
                         primaryUrlLabel = "github.com/Mygod/VPNHotspot",
                         cardTestTag = "hotspot_opensource_banner",
-                        onPrimaryClick = {
-                            hapticEngine.performNavigationClick(view)
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Mygod/VPNHotspot")).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    },
-                                )
-                            }
-                        },
+                        onPrimaryClick = { openLink("https://github.com/Mygod/VPNHotspot") },
+                        secondaryLinks = listOf(
+                            com.example.core.ui.components.OpenSourceCreditLink(
+                                label = "GitHub",
+                                url = "https://github.com/Mygod/VPNHotspot",
+                                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                                testTag = "hotspot_github_link_button",
+                            ),
+                            com.example.core.ui.components.OpenSourceCreditLink(
+                                label = "Releases",
+                                url = "https://github.com/Mygod/VPNHotspot/releases",
+                                icon = Icons.Rounded.Public,
+                                testTag = "hotspot_releases_link_button",
+                            ),
+                        ),
+                        onOpenUrl = openLink,
+                        modifier = Modifier.widthIn(max = 600.dp),
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                 }

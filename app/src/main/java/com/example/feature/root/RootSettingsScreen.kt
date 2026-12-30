@@ -31,8 +31,10 @@ import androidx.compose.material.icons.rounded.SettingsEthernet
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -243,30 +245,68 @@ fun RootSettingsScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
-                        FilledTonalButton(
-                            enabled = !uiState.isRootActionBusy,
-                            onClick = {
-                                if (!uiState.isRootActionBusy) {
-                                    hapticEngine.performSegmentTick(view)
-                                    onVerifyRootLive()
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("root_verify_now_button"),
-                        ) {
-                            Icon(Icons.Rounded.Security, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                if (uiState.isRootActionBusy) {
-                                    tr("Проверка прав Root…", "Checking Root access…")
-                                } else if (uiState.isRootAvailable) {
-                                    tr("Проверить права Root", "Verify Root access")
-                                } else {
-                                    tr("Запросить права Root", "Request Root access")
+                        if (!rootReady) {
+                            Button(
+                                enabled = !uiState.isRootActionBusy,
+                                onClick = {
+                                    if (!uiState.isRootActionBusy) {
+                                        hapticEngine.performConfirm(view)
+                                        onVerifyRootLive()
+                                    }
                                 },
-                            )
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("root_verify_now_button"),
+                            ) {
+                                if (uiState.isRootActionBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.Security, contentDescription = null)
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    if (uiState.isRootActionBusy) {
+                                        tr("Запрос прав Root…", "Requesting Root access…")
+                                    } else {
+                                        tr("Запросить права Root", "Request Root access")
+                                    },
+                                )
+                            }
+                        } else {
+                            FilledTonalButton(
+                                enabled = !uiState.isRootActionBusy,
+                                onClick = {
+                                    if (!uiState.isRootActionBusy) {
+                                        hapticEngine.performSegmentTick(view)
+                                        onVerifyRootLive()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("root_verify_now_button"),
+                            ) {
+                                if (uiState.isRootActionBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                } else {
+                                    Icon(Icons.Rounded.Security, contentDescription = null)
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    if (uiState.isRootActionBusy) {
+                                        tr("Проверка прав Root…", "Checking Root access…")
+                                    } else {
+                                        tr("Проверить права Root", "Verify Root access")
+                                    },
+                                )
+                            }
                         }
                     }
                 }

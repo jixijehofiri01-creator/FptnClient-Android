@@ -359,8 +359,8 @@ object VpnHotspotRoutingPlanner {
         cmds.add("ip6tables -w -t mangle -F $CHAIN_TTL 2>/dev/null || true")
         cmds.add("ip6tables -w -t mangle -X $CHAIN_TTL 2>/dev/null || true")
 
-        cmds.add("settings put global tether_offload_disabled 0 2>/dev/null || true")
         cmds.add("ndc ipfwd disable vpnhotspot 2>/dev/null || true")
+        cmds.add("settings delete global tether_offload_disabled 2>/dev/null || settings put global tether_offload_disabled 0 2>/dev/null || true")
         cmds.add("ip route flush cache 2>/dev/null || true")
         return cmds
     }

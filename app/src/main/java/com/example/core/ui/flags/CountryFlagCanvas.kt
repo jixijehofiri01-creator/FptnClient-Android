@@ -141,11 +141,13 @@ private const val SILK_FLAG_CLOTH_AGSL_SHADER = """
         float droopY = tilt.y * 0.072 * physicsIntensity * pxClamped;
         float2 sampleUv = p + float2(-dzdx * 0.0085 * physicsIntensity, h0 * waveAmp + droopY);
 
-        // Adaptive anti-aliased edge feather: zero border erosion at clothMix=0 so matrix->silk handoff is pixel-exact
+        // Full-screen cover at default/full scales (>= 0.95) without artificial border cropping during waves/tilt;
+        // only feather rectangular borders when the user intentionally zooms out below full-screen (< 0.95).
         float edgeSoft = mix(0.006, 0.045, clamp(physicsIntensity, 0.0, 1.0));
         float edgeX = smoothstep(0.0, edgeSoft, sampleUv.x) * (1.0 - smoothstep(1.0 - edgeSoft, 1.0, sampleUv.x));
         float edgeY = smoothstep(0.0, edgeSoft, sampleUv.y) * (1.0 - smoothstep(1.0 - edgeSoft, 1.0, sampleUv.y));
-        float boundsMask = edgeX * edgeY;
+        float edgeClipMix = 1.0 - smoothstep(0.84, 0.98, scale);
+        float boundsMask = mix(1.0, edgeX * edgeY, edgeClipMix);
         if (boundsMask <= 0.001) return half4(0.0);
 
         float2 texCoord = clamp(sampleUv, float2(0.002), float2(0.998)) * texSize;
@@ -165,23 +167,15 @@ private const val SILK_FLAG_CLOTH_AGSL_SHADER = """
         half dimFactor = half(clamp(1.0 - dimAmount, 0.15, 1.0));
         lit = clamp(lit * dimFactor, half3(0.0), half3(1.0));
 
-        // Exact piecewise match to FlagMatrixTransitionCanvas verticalDstInBrush & horizontalDstInBrush
+        // Full-screen edge-to-edge coverage from top status bar down to a gentle bottom dissolve
         float vMask = 1.0;
-        if (uv.y < 0.08) {
-            vMask = clamp(uv.y / 0.08, 0.0, 1.0);
+        if (uv.y > 0.95) {
+            vMask = 0.28 * clamp(1.0 - (uv.y - 0.95) / 0.05, 0.0, 1.0);
         } else if (uv.y > 0.84) {
-            vMask = 0.22 * clamp(1.0 - (uv.y - 0.84) / 0.16, 0.0, 1.0);
-        } else if (uv.y > 0.56) {
-            vMask = mix(1.0, 0.22, clamp((uv.y - 0.56) / 0.28, 0.0, 1.0));
-        }
-        float hMask = 1.0;
-        if (uv.x < 0.13) {
-            hMask = clamp(uv.x / 0.13, 0.0, 1.0);
-        } else if (uv.x > 0.87) {
-            hMask = clamp((1.0 - uv.x) / 0.13, 0.0, 1.0);
+            vMask = mix(1.0, 0.28, clamp((uv.y - 0.84) / 0.11, 0.0, 1.0));
         }
 
-        float finalAlpha = clamp(boundsMask * vMask * hMask * masterAlpha * float(texel.a), 0.0, 1.0);
+        float finalAlpha = clamp(boundsMask * vMask * masterAlpha * float(texel.a), 0.0, 1.0);
         return half4(lit * half(finalAlpha), half(finalAlpha));
     }
 """
@@ -1621,24 +1615,13 @@ fun WavingCountryFlagBackdrop(
     val meshPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val useOffscreenFeather = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || agslPaint == null
 
-    // Pre-allocated DstIn feathering brushes matching FlagMatrixTransitionCanvas identically.
+    // Pre-allocated DstIn feathering brush matching FlagMatrixTransitionCanvas identically (full-screen edge-to-edge).
     val verticalFeatherBrush = remember {
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to Color.Transparent,
-                0.08f to Color.White,
-                0.56f to Color.White,
-                0.84f to Color.White.copy(alpha = 0.22f),
-                1.0f to Color.Transparent,
-            ),
-        )
-    }
-    val horizontalFeatherBrush = remember {
-        Brush.horizontalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.Transparent,
-                0.13f to Color.White,
-                0.87f to Color.White,
+                0.0f to Color.White,
+                0.84f to Color.White,
+                0.95f to Color.White.copy(alpha = 0.28f),
                 1.0f to Color.Transparent,
             ),
         )
@@ -1752,7 +1735,6 @@ fun WavingCountryFlagBackdrop(
                 )
             }
             drawRect(brush = verticalFeatherBrush, blendMode = BlendMode.DstIn)
-            drawRect(brush = horizontalFeatherBrush, blendMode = BlendMode.DstIn)
         }
     }
 }

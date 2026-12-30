@@ -38,9 +38,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -82,8 +85,8 @@ fun ShareScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val qrBitmap by androidx.compose.runtime.produceState<Bitmap?>(initialValue = null, key1 = FPTN_FORK_GITHUB_URL) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+    val qrBitmap by produceState<Bitmap?>(initialValue = null, FPTN_FORK_GITHUB_URL) {
+        value = withContext(Dispatchers.Default) {
             generateQrBitmap(FPTN_FORK_GITHUB_URL, sizePx = 512)
         }
     }
@@ -115,21 +118,24 @@ fun ShareScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val bitmap = qrBitmap
-                    if (bitmap != null) {
+                    val qrSize = if (isTwoPane) 220.dp else 204.dp
+                    val readyQr = qrBitmap
+                    if (readyQr != null) {
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = Color.White,
                             tonalElevation = 2.dp,
                         ) {
                             Image(
-                                bitmap = bitmap.asImageBitmap(),
+                                bitmap = readyQr.asImageBitmap(),
                                 contentDescription = stringResource(R.string.share_qr_caption),
                                 modifier = Modifier
-                                    .size(if (isTwoPane) 220.dp else 204.dp)
+                                    .size(qrSize)
                                     .padding(12.dp),
                             )
                         }
+                    } else {
+                        Box(modifier = Modifier.size(qrSize))
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))

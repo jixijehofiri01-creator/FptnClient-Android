@@ -47,7 +47,6 @@ import com.example.R
 import com.example.core.ui.components.UnifiedCard
 import com.example.core.ui.localization.LocalIsRussian
 import com.example.core.ui.theme.JetBrainsMonoFamily
-import android.os.SystemClock
 import com.example.domain.model.TrafficStats
 import com.example.vpn.service.VpnStateHolder
 import kotlinx.coroutines.delay
@@ -69,17 +68,17 @@ fun LiveSpeedTelemetryCard(
 ) {
     val stats by VpnStateHolder.trafficStats.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    val monotonicStartMs = remember(connectedAtMillis) {
+    val anchorElapsedMs = remember(connectedAtMillis) {
         val initialElapsedMs = (System.currentTimeMillis() - connectedAtMillis).coerceAtLeast(0L)
-        SystemClock.elapsedRealtime() - initialElapsedMs
+        android.os.SystemClock.elapsedRealtime() - initialElapsedMs
     }
-    var elapsedSeconds by remember(monotonicStartMs) {
-        mutableLongStateOf(((SystemClock.elapsedRealtime() - monotonicStartMs) / 1000L).coerceAtLeast(0L))
+    var elapsedSeconds by remember(connectedAtMillis) {
+        mutableLongStateOf(((android.os.SystemClock.elapsedRealtime() - anchorElapsedMs) / 1000L).coerceAtLeast(0L))
     }
-    LaunchedEffect(monotonicStartMs, lifecycleOwner) {
+    LaunchedEffect(connectedAtMillis, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                elapsedSeconds = ((SystemClock.elapsedRealtime() - monotonicStartMs) / 1000L).coerceAtLeast(0L)
+                elapsedSeconds = ((android.os.SystemClock.elapsedRealtime() - anchorElapsedMs) / 1000L).coerceAtLeast(0L)
                 delay(1000L)
             }
         }

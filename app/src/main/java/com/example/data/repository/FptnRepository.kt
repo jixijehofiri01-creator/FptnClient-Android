@@ -193,12 +193,9 @@ class FptnRepository(
                 }
             }
 
-            // Persist Stage 1 TCP results in a single transaction to avoid per-server Room emissions
+            // Persist Stage 1 TCP results in a single Room transaction so UI doesn't recompose per server
             val stage1Now = System.currentTimeMillis()
-            val stage1Batch = mergedResults.filterKeys { it > 0L }
-            if (stage1Batch.isNotEmpty()) {
-                tokenDao.updateServerPings(stage1Batch, stage1Now)
-            }
+            tokenDao.updateServerPings(mergedResults, stage1Now)
 
             // Stage 2: Bounded Native BoringSSL HTTPS fallback probe for servers that failed plain TCP.
             // Bounded to avoid dead/unreachable servers holding the Ping spinner open for 5-10+ seconds:
@@ -234,7 +231,7 @@ class FptnRepository(
                     }
                 }.orEmpty()
                 val stage2Now = System.currentTimeMillis()
-                val stage2Updates = LinkedHashMap<Long, Int?>()
+                val stage2Updates = linkedMapOf<Long, Int?>()
                 for ((id, rtt) in nativeResults) {
                     if (rtt != null) {
                         mergedResults[id] = rtt
@@ -424,12 +421,7 @@ class FptnRepository(
     suspend fun exportBackupJson(passphrase: String? = null): String = withContext(Dispatchers.IO) {
         val profiles = tokenDao.getAllProfilesWithServers().map { it.toDomain() }
         val settings = settingsDataStore.getCurrentSettings()
-        val pass = passphrase?.trim().orEmpty()
-        if (pass.isNotEmpty()) {
-            BackupCodec.encodeEncrypted(profiles, settings, pass)
-        } else {
-            BackupCodec.encode(profiles, settings, includeSensitiveSecrets = false)
-        }
+        BackupCodec.encode(profiles, settings, passphrase = passphrase)
     }
 
     suspend fun exportOfficialCompatibleBackupJson(): String = withContext(Dispatchers.IO) {
@@ -445,8 +437,8 @@ class FptnRepository(
         val currentSettings = settingsDataStore.getCurrentSettings()
         val decoded = BackupCodec.decode(
             rawText = jsonText,
-            baseSettings = currentSettings,
             passphrase = passphrase,
+            baseSettings = currentSettings,
         ).getOrElse { err ->
             return@withContext Result.failure(err)
         }

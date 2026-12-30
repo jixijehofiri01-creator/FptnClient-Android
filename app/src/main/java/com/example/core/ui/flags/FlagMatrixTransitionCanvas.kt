@@ -824,10 +824,9 @@ fun CinematicFlagHeroBackdrop(
     val verticalDstInBrush = remember {
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to Color.Transparent,
-                0.08f to Color.White,
-                0.56f to Color.White,
-                0.84f to Color.White.copy(alpha = 0.22f),
+                0.0f to Color.White,
+                0.78f to Color.White,
+                0.94f to Color.White.copy(alpha = 0.24f),
                 1.0f to Color.Transparent,
             ),
         )
@@ -835,10 +834,8 @@ fun CinematicFlagHeroBackdrop(
     val horizontalDstInBrush = remember {
         Brush.horizontalGradient(
             colorStops = arrayOf(
-                0.0f to Color.Transparent,
-                0.13f to Color.White,
-                0.87f to Color.White,
-                1.0f to Color.Transparent,
+                0.0f to Color.White,
+                1.0f to Color.White,
             ),
         )
     }

@@ -78,9 +78,7 @@ internal class VpnNotificationManager(
     private var cachedPromotionAvailable: Boolean = true
 
     private val graphLock = Any()
-    private val cachedGraphBitmaps = arrayOfNulls<Bitmap>(2)
-    private val cachedGraphCanvases = arrayOfNulls<Canvas>(2)
-    private var graphBufferSlot = 0
+    private var cachedGraphBitmap: Bitmap? = null
     private var cachedDownloadShader: LinearGradient? = null
     private var cachedUploadShader: LinearGradient? = null
     private val captivePortalNotificationId = alertNotificationId + 1
@@ -434,18 +432,10 @@ internal class VpnNotificationManager(
         return synchronized(graphLock) {
             val width = 560
             val height = 136
-            val slot = graphBufferSlot
-            graphBufferSlot = (slot + 1) and 1
-            val existing = cachedGraphBitmaps[slot]
-            val bmp = if (existing != null && !existing.isRecycled && existing.width == width && existing.height == height) {
-                existing
-            } else {
-                Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                    cachedGraphBitmaps[slot] = it
-                    cachedGraphCanvases[slot] = Canvas(it)
-                }
-            }
-            val canvas = cachedGraphCanvases[slot] ?: Canvas(bmp).also { cachedGraphCanvases[slot] = it }
+            val bmp = cachedGraphBitmap?.takeIf { !it.isRecycled && it.width == width && it.height == height }
+                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { cachedGraphBitmap = it }
+
+            val canvas = Canvas(bmp)
             canvas.drawColor(Color.parseColor("#0F141C"))
 
             val padX = 18f
@@ -505,7 +495,7 @@ internal class VpnNotificationManager(
                 strokeWidth = 4.2f,
             )
 
-            bmp
+            bmp.copy(Bitmap.Config.ARGB_8888, false)
         }
     }
 

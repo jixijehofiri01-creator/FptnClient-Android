@@ -72,8 +72,11 @@ object RootAdAwayManager {
         }
     }
 
-    private const val STAGED_HOSTS_FILENAME = "hosts_bind_staged"
-    private const val ORIGINAL_HOSTS_BACKUP_FILENAME = "hosts_original_backup"
+    private const val PERSISTENT_BIND_HOSTS_PRIMARY_DIR = "/data/adb"
+    private const val PERSISTENT_BIND_HOSTS_FALLBACK_DIR = "/data"
+    private const val PERSISTENT_BIND_HOSTS_FILENAME = "fptn_adaway_hosts"
+    private const val PERSISTENT_BACKUP_HOSTS_FILENAME = "fptn_adaway_hosts.orig"
+    private const val LEGACY_TMP_BIND_HOSTS_PATH = "/data/local/tmp/fptn_adaway_hosts"
 
     private val SYSTEMLESS_MODULE_PATHS = listOf(
         AdAwayHostsEngine.MAGISK_SYSTEMLESS_HOSTS_PATH,
@@ -389,16 +392,10 @@ object RootAdAwayManager {
                     val rootOk = RootShellManager.isCachedRootSessionAlive() ||
                         RootShellManager.verifyRootNow(forceFreshProbe = true)
                     if (rootOk) {
-                        val originalBackup = File(adawayDir(context), ORIGINAL_HOSTS_BACKUP_FILENAME)
-                        val restoreFile = if (originalBackup.exists() && originalBackup.length() > 0L) {
-                            originalBackup
-                        } else {
-                            File(adawayDir(context), "hosts_default").apply {
-                                writeText(AdAwayHostsEngine.buildDefaultHostsFile())
-                            }
-                        }
+                        val defaultFile = File(adawayDir(context), "hosts_default")
+                        defaultFile.writeText(AdAwayHostsEngine.buildDefaultHostsFile())
                         val res = installHostsFileWithRoot(
-                            sourceFile = restoreFile,
+                            sourceFile = defaultFile,
                             targetPath = targetPath,
                             expectAdAwayHeader = false,
                         )
@@ -936,7 +933,7 @@ object RootAdAwayManager {
             val probeCmd = SYSTEMLESS_MODULE_PATHS.joinToString("; ") { p ->
                 "[ -e '$p' ] && echo '$p' && exit 0"
             }
-            val res = Shell.cmd(probeCmd).exec()
+            val res = RootShellManager.execOnActiveRootShell(probeCmd) ?: Shell.cmd(probeCmd).exec()
             res.out.firstOrNull()?.trim()?.takeIf { it.startsWith("/") }
         }.getOrNull()
         val systemlessExists = detectedSystemlessPath != null
@@ -977,8 +974,10 @@ object RootAdAwayManager {
 
         if (!RootShellManager.isCachedRootSessionAlive()) return false to 0
         return runCatching {
-            val headRes = Shell.cmd("head -n 10 '${AdAwayHostsEngine.DEFAULT_HOSTS_PATH}' 2>/dev/null").exec()
-            val linesRes = Shell.cmd("wc -l < '${AdAwayHostsEngine.DEFAULT_HOSTS_PATH}' 2>/dev/null || echo 0").exec()
+            val headRes = RootShellManager.execOnActiveRootShell("head -n 10 '${AdAwayHostsEngine.DEFAULT_HOSTS_PATH}' 2>/dev/null")
+                ?: return false to 0
+            val linesRes = RootShellManager.execOnActiveRootShell("wc -l < '${AdAwayHostsEngine.DEFAULT_HOSTS_PATH}' 2>/dev/null || echo 0")
+                ?: return false to 0
             val totalLines = linesRes.out.firstOrNull()?.trim()?.toIntOrNull() ?: 0
             AdAwayHostsEngine.inspectHostsHeader(headRes.out, totalLines)
         }.getOrDefault(false to 0)
@@ -990,94 +989,115 @@ object RootAdAwayManager {
         expectAdAwayHeader: Boolean,
     ): Result<Unit> {
         if (isRobolectricJvm()) return Result.success(Unit)
-        val privateDir = sourceFile.parentFile ?: return Result.failure(
-            IllegalStateException("Отсутствует приватный каталог AdAway"),
-        )
-        val stagedFile = File(privateDir, STAGED_HOSTS_FILENAME)
-        val backupFile = File(privateDir, ORIGINAL_HOSTS_BACKUP_FILENAME)
-
         val src = sourceFile.absolutePath.replace("'", "'\\''")
         val dst = targetPath.replace("'", "'\\''")
         val parentDir = File(targetPath).parent?.replace("'", "'\\''") ?: "/system/etc"
         val liveHosts = AdAwayHostsEngine.DEFAULT_HOSTS_PATH
-        val stagedHosts = stagedFile.absolutePath.replace("'", "'\\''")
-        val backupHosts = backupFile.absolutePath.replace("'", "'\\''")
         val sig = AdAwayHostsEngine.HEADER_SIGNATURE
 
         val script = if (expectAdAwayHeader) {
             """
+            STAGE_DIR='$PERSISTENT_BIND_HOSTS_PRIMARY_DIR'
+            if [ ! -d "${'$'}STAGE_DIR" ]; then
+                STAGE_DIR='$PERSISTENT_BIND_HOSTS_FALLBACK_DIR'
+            fi
+            STAGED_HOSTS="${'$'}STAGE_DIR/$PERSISTENT_BIND_HOSTS_FILENAME"
+            BACKUP_HOSTS="${'$'}STAGE_DIR/$PERSISTENT_BACKUP_HOSTS_FILENAME"
+
+            # Clean up any legacy world-writable /data/local/tmp staging file
+            rm -f '$LEGACY_TMP_BIND_HOSTS_PATH' 2>/dev/null || true
+
+            # Refuse symlink attacks and write staged hosts atomically inside root-only storage
+            rm -f "${'$'}STAGED_HOSTS" 2>/dev/null || true
+            cp -f '$src' "${'$'}STAGED_HOSTS"
+            chown 0:0 "${'$'}STAGED_HOSTS" 2>/dev/null || true
+            chmod 644 "${'$'}STAGED_HOSTS"
+            chcon u:object_r:system_file:s0 "${'$'}STAGED_HOSTS" 2>/dev/null || true
+
+            # Back up original non-AdAway hosts file once so Disable restores it verbatim
+            if [ ! -f "${'$'}BACKUP_HOSTS" ] && [ -f '$liveHosts' ] && ! head -n 8 '$liveHosts' 2>/dev/null | grep -q "$sig"; then
+                rm -f "${'$'}BACKUP_HOSTS" 2>/dev/null || true
+                cp -f '$liveHosts' "${'$'}BACKUP_HOSTS" 2>/dev/null || true
+                chown 0:0 "${'$'}BACKUP_HOSTS" 2>/dev/null || true
+                chmod 600 "${'$'}BACKUP_HOSTS" 2>/dev/null || true
+            fi
+
+            # 1. Try writing to the detected target path (Magisk/KernelSU/APatch systemless or writable /system/etc/hosts)
+            mkdir -p '$parentDir' 2>/dev/null || true
             WAS_RO=0
-            cleanup_ro() {
+            cleanup_remount() {
                 if [ "${'$'}WAS_RO" = "1" ]; then
                     mount -o ro,remount '$parentDir' 2>/dev/null || mount -o ro,remount /system 2>/dev/null || mount -o ro,remount / 2>/dev/null || true
                     WAS_RO=0
                 fi
             }
-            trap cleanup_ro EXIT
-
-            # Save unmodified stock /system/etc/hosts once before overwriting
-            if [ ! -s '$backupHosts' ] && [ -f '$liveHosts' ] && ! head -n 8 '$liveHosts' 2>/dev/null | grep -q "$sig"; then
-                cp -f '$liveHosts' '$backupHosts' 2>/dev/null || true
-                chmod 600 '$backupHosts' 2>/dev/null || true
-            fi
-
-            rm -f '$stagedHosts' 2>/dev/null || true
-            cp -f '$src' '$stagedHosts'
-            chown 0:0 '$stagedHosts' 2>/dev/null || true
-            chmod 644 '$stagedHosts'
-            chcon u:object_r:system_file:s0 '$stagedHosts' 2>/dev/null || true
-
-            # 1. Write to detected target path (systemless module or writable /system/etc/hosts)
-            mkdir -p '$parentDir' 2>/dev/null || true
+            trap cleanup_remount EXIT
             if ! ( : >> '$dst' ) 2>/dev/null; then
                 WAS_RO=1
                 mount -o rw,remount '$parentDir' 2>/dev/null || mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || true
             fi
-            (dd if='$stagedHosts' of='$dst' bs=65536 2>/dev/null || cp -f '$stagedHosts' '$dst') 2>/dev/null || true
+            (dd if="${'$'}STAGED_HOSTS" of='$dst' bs=65536 2>/dev/null || cp -f "${'$'}STAGED_HOSTS" '$dst') 2>/dev/null || true
             chown 0:0 '$dst' 2>/dev/null || true
             chmod 644 '$dst' 2>/dev/null || true
             chcon u:object_r:system_file:s0 '$dst' 2>/dev/null || true
-            cleanup_ro
+            cleanup_remount
 
-            # 2. Fallback bind-mount for read-only EROFS partitions
+            # 2. Verify live /system/etc/hosts actually reflects our AdAway file;
+            # on Android 11-16 EROFS read-only partitions (or without a mounted systemless module),
+            # automatically bind-mount the root-only staged file onto /system/etc/hosts!
             if ! head -n 8 '$liveHosts' 2>/dev/null | grep -q "$sig"; then
                 umount '$liveHosts' 2>/dev/null || true
-                mount --bind '$stagedHosts' '$liveHosts'
+                mount --bind "${'$'}STAGED_HOSTS" '$liveHosts'
                 chcon u:object_r:system_file:s0 '$liveHosts' 2>/dev/null || true
             fi
 
-            # 3. Verify live /system/etc/hosts now contains the generated AdAway header
+            # 3. Verify live /system/etc/hosts now contains our generated AdAway header
             if ! head -n 8 '$liveHosts' 2>/dev/null | grep -q "$sig"; then
                 echo "VERIFY_FAILED" >&2
                 exit 1
             fi
 
+            # 4. Flush Android netd DNS cache so newly blocked domains take effect immediately
             ndc resolver flushdefaultif 2>/dev/null || true
             ndc resolver flushnet 0 2>/dev/null || true
             """.trimIndent()
         } else {
             """
-            WAS_RO=0
-            cleanup_ro() {
-                if [ "${'$'}WAS_RO" = "1" ]; then
-                    mount -o ro,remount '$parentDir' 2>/dev/null || mount -o ro,remount /system 2>/dev/null || mount -o ro,remount / 2>/dev/null || true
-                    WAS_RO=0
-                fi
-            }
-            trap cleanup_ro EXIT
+            STAGE_DIR='$PERSISTENT_BIND_HOSTS_PRIMARY_DIR'
+            if [ ! -d "${'$'}STAGE_DIR" ]; then
+                STAGE_DIR='$PERSISTENT_BIND_HOSTS_FALLBACK_DIR'
+            fi
+            STAGED_HOSTS="${'$'}STAGE_DIR/$PERSISTENT_BIND_HOSTS_FILENAME"
+            BACKUP_HOSTS="${'$'}STAGE_DIR/$PERSISTENT_BACKUP_HOSTS_FILENAME"
 
+            # Unmount any bind-mount first so stock /system/etc/hosts is restored cleanly
             umount '$liveHosts' 2>/dev/null || true
-            rm -f '$stagedHosts' 2>/dev/null || true
+            rm -f "${'$'}STAGED_HOSTS" '$LEGACY_TMP_BIND_HOSTS_PATH' 2>/dev/null || true
 
+            # Prefer the original hosts backup if available; otherwise use the generated localhost file
+            RESTORE_SRC='$src'
+            if [ -f "${'$'}BACKUP_HOSTS" ] && [ ! -L "${'$'}BACKUP_HOSTS" ]; then
+                RESTORE_SRC="${'$'}BACKUP_HOSTS"
+            fi
+
+            # If /system/etc/hosts or targetPath still has AdAway entries (e.g. Magisk systemless module), restore cleanly
             if head -n 8 '$dst' 2>/dev/null | grep -q "$sig"; then
+                WAS_RO=0
+                cleanup_remount() {
+                    if [ "${'$'}WAS_RO" = "1" ]; then
+                        mount -o ro,remount '$parentDir' 2>/dev/null || mount -o ro,remount /system 2>/dev/null || mount -o ro,remount / 2>/dev/null || true
+                        WAS_RO=0
+                    fi
+                }
+                trap cleanup_remount EXIT
                 if ! ( : >> '$dst' ) 2>/dev/null; then
                     WAS_RO=1
                     mount -o rw,remount '$parentDir' 2>/dev/null || mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || true
                 fi
-                (dd if='$src' of='$dst' bs=65536 2>/dev/null || cp -f '$src' '$dst') 2>/dev/null || true
+                (dd if="${'$'}RESTORE_SRC" of='$dst' bs=65536 2>/dev/null || cp -f "${'$'}RESTORE_SRC" '$dst') 2>/dev/null || true
                 chown 0:0 '$dst' 2>/dev/null || true
                 chmod 644 '$dst' 2>/dev/null || true
-                cleanup_ro
+                cleanup_remount
             fi
 
             ndc resolver flushdefaultif 2>/dev/null || true
@@ -1085,7 +1105,7 @@ object RootAdAwayManager {
             """.trimIndent()
         }
 
-        val result = Shell.cmd(script).exec()
+        val result = RootShellManager.execOnActiveRootShell(script) ?: Shell.cmd(script).exec()
         return if (result.isSuccess) {
             Result.success(Unit)
         } else {

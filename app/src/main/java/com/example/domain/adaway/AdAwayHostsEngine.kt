@@ -38,8 +38,6 @@ object AdAwayHostsEngine {
     private val HOSTNAME_REGEX = Regex("""^[a-z0-9](?:[a-z0-9\-_]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-_]{0,61}[a-z0-9])?)*$""")
     private val WILDCARD_HOST_REGEX = Regex("""^[a-z0-9*?._\-]+$""")
     private val IPV4_REGEX = Regex("""^((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$""")
-    private val IPV6_CHARS_REGEX = Regex("""^[0-9a-fA-F:]+$""")
-    private const val MAX_WILDCARD_STARS = 4
 
     private val RESERVED_HOSTS = setOf(
         "localhost",
@@ -97,9 +95,7 @@ object AdAwayHostsEngine {
     fun isValidAllowPattern(pattern: String): Boolean {
         val norm = normalizeHostname(pattern)
         if (norm.isEmpty() || norm.length > 253) return false
-        if (!WILDCARD_HOST_REGEX.matches(norm)) return false
-        val collapsedStars = collapseConsecutiveStars(norm).count { it == '*' }
-        return collapsedStars <= MAX_WILDCARD_STARS
+        return WILDCARD_HOST_REGEX.matches(norm)
     }
 
     fun isValidIpv4(ip: String): Boolean = IPV4_REGEX.matches(ip.trim())
@@ -107,44 +103,37 @@ object AdAwayHostsEngine {
     fun isValidIpv6(ip: String): Boolean {
         val trimmed = ip.trim()
         if (trimmed.isEmpty() || trimmed.length > 45 || !trimmed.contains(':')) return false
-        if (!IPV6_CHARS_REGEX.matches(trimmed)) return false
-        return runCatching {
-            java.net.InetAddress.getByName(trimmed) is java.net.Inet6Address
+        if (trimmed.any { it.isWhitespace() || it == '#' || it == '\n' || it == '\r' }) return false
+        return IPV6_CHARS_REGEX.matches(trimmed) && runCatching {
+            val addr = java.net.InetAddress.getByName(trimmed)
+            addr is java.net.Inet6Address
         }.getOrDefault(false)
     }
 
-    private fun collapseConsecutiveStars(input: String): String {
-        val sb = StringBuilder(input.length)
-        var prevStar = false
-        for (ch in input) {
-            if (ch == '*') {
-                if (!prevStar) {
-                    sb.append('*')
-                    prevStar = true
-                }
-            } else {
-                sb.append(ch)
-                prevStar = false
-            }
-        }
-        return sb.toString()
-    }
+    private val IPV6_CHARS_REGEX = Regex("""^[0-9a-fA-F:.]+$""")
 
     /**
-     * Converts an AdAway wildcard pattern (`*` = any host chars, `?` = single char) to a ReDoS-safe Regex.
+     * Converts an AdAway wildcard pattern (`*` = any chars, `?` = single char) to a safe Regex.
+     * Collapses consecutive `*` wildcards and caps total `*` count to prevent catastrophic backtracking.
      */
     fun wildcardToRegex(wildcard: String): Regex {
-        val norm = collapseConsecutiveStars(normalizeHostname(wildcard))
-        if (norm.isEmpty() || norm.length > 253 || norm.count { it == '*' } > MAX_WILDCARD_STARS) {
-            // Reject overly complex patterns rather than risking catastrophic regex backtracking.
-            return Regex("^(?!)$")
-        }
-        val sb = StringBuilder(norm.length + 16)
+        val norm = normalizeHostname(wildcard)
+        val sb = StringBuilder(norm.length + 8)
         sb.append('^')
+        var prevWasStar = false
+        var starCount = 0
         for (ch in norm) {
+            if (ch == '*') {
+                if (!prevWasStar && starCount < 4) {
+                    sb.append(".*")
+                    starCount++
+                }
+                prevWasStar = true
+                continue
+            }
+            prevWasStar = false
             when (ch) {
-                '*' -> sb.append("[a-z0-9._-]*")
-                '?' -> sb.append("[a-z0-9._-]")
+                '?' -> sb.append('.')
                 '.', '(', ')', '[', ']', '$', '^', '{', '}', '|', '\\', '+' -> {
                     sb.append('\\').append(ch)
                 }

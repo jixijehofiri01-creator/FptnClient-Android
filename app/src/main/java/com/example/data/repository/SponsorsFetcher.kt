@@ -12,8 +12,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
 @Immutable
@@ -60,9 +62,9 @@ object SponsorsFetcher {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
-                    val bytes = resp.body?.bytes() ?: return@use null
-                    if (bytes.isEmpty() || bytes.size > 2 * 1024 * 1024) return@use null
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use null
+                    val bytes = readBytesBounded(resp.body, MAX_IMAGE_BYTES) ?: return@use null
+                    if (bytes.isEmpty()) return@use null
+                    val bmp = decodeBoundedBitmap(bytes, maxDimensionPx = 256) ?: return@use null
                     val img = bmp.asImageBitmap()
                     bitmapCache.put(url, img)
                     img
@@ -70,6 +72,46 @@ object SponsorsFetcher {
             }.getOrNull()
         }
     }
+
+    private fun readBytesBounded(body: ResponseBody?, maxBytes: Int): ByteArray? {
+        if (body == null) return null
+        val declared = body.contentLength()
+        if (declared > maxBytes) return null
+        val input = body.byteStream()
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun readTextBounded(body: ResponseBody?, maxBytes: Int = MAX_TEXT_BYTES): String {
+        val bytes = readBytesBounded(body, maxBytes) ?: return ""
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    private fun decodeBoundedBitmap(bytes: ByteArray, maxDimensionPx: Int): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0 || w > 8192 || h > 8192) return null
+        var sampleSize = 1
+        while ((w / sampleSize) > maxDimensionPx * 2 || (h / sampleSize) > maxDimensionPx * 2) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    private const val MAX_IMAGE_BYTES = 2 * 1024 * 1024
+    private const val MAX_TEXT_BYTES = 512 * 1024
 
     private val fallbackOfficialSponsors = listOf(
         SponsorItem("Сообщество Boosty FPTN", "Спонсоры инфраструктуры и серверов FPTN", "https://fptn.org"),
@@ -217,8 +259,7 @@ object SponsorsFetcher {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val bodyText = readBoundedBody(resp.body, MAX_RESPONSE_BYTES) ?: return@use
-                        val parsed = parseSponsorsFromReadme(bodyText)
+                        val parsed = parseSponsorsFromReadme(readTextBounded(resp.body))
                         parsed.forEach { item ->
                             if (parsedReadmeSponsors.none { it.name.equals(item.name, ignoreCase = true) }) {
                                 parsedReadmeSponsors.add(item)
@@ -247,8 +288,7 @@ object SponsorsFetcher {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val bodyText = readBoundedBody(resp.body, MAX_RESPONSE_BYTES) ?: return@use
-                        val json = JSONObject(bodyText)
+                        val json = JSONObject(readTextBounded(resp.body))
                         stars = json.optInt("stargazers_count", 0).takeIf { it > 0 }
                         forks = json.optInt("forks_count", 0).takeIf { it > 0 }
                         json.optJSONObject("license")
@@ -276,8 +316,7 @@ object SponsorsFetcher {
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val bodyText = readBoundedBody(resp.body, MAX_RESPONSE_BYTES) ?: return@use
-                    val json = JSONObject(bodyText)
+                    val json = JSONObject(readTextBounded(resp.body))
                     releaseTag = json.optString("tag_name", "").takeIf { it.isNotBlank() }
                 }
             }
@@ -301,8 +340,7 @@ object SponsorsFetcher {
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
-                        val bodyText = readBoundedBody(resp.body, MAX_RESPONSE_BYTES) ?: return@use
-                        val arr = JSONArray(bodyText)
+                        val arr = JSONArray(readTextBounded(resp.body))
                         for (i in 0 until arr.length()) {
                             val obj = arr.optJSONObject(i) ?: continue
                             val login = obj.optString("login", "").trim()
@@ -366,25 +404,5 @@ object SponsorsFetcher {
             forksCount = forks,
             licenseName = licenseName,
         )
-    }
-
-    private const val MAX_RESPONSE_BYTES = 512_000
-
-    private fun readBoundedBody(body: okhttp3.ResponseBody?, maxBytes: Int): String? {
-        if (body == null) return null
-        if (body.contentLength() > maxBytes.toLong()) return null
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        body.byteStream().use { input ->
-            var total = 0
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                total += n
-                if (total > maxBytes) return null
-                out.write(buf, 0, n)
-            }
-        }
-        return out.toString(Charsets.UTF_8.name())
     }
 }

@@ -347,8 +347,8 @@ fun ServerRoutingScreen(
                             Text(
                                 text = tr(
                                     isRu,
-                                    "• Введите корневой домен (например, google.com, github.com, discord.com) — подтянутся все поддомены и связанные сервисы.\n• Введите конкретный поддомен (например, mail.google.com) — правило затронет ТОЛЬКО его и его дочерние ветки, без соседних сервисов.\n• Добавьте исключения (например, drive.google.com), чтобы вернуть отдельный сервис на основной сервер или перенаправить его отдельным правилом на третий сервер.\n• Выбирайте установленные приложения, чтобы принудительно вести их через нужный сервер.",
-                                    "• Enter a root domain (e.g. google.com, github.com, discord.com) to cover all subdomains and related services.\n• Enter a specific subdomain (e.g. mail.google.com) to match ONLY that branch without touching sibling services.\n• Add exclusions (e.g. drive.google.com) to send specific services back to the main server, or create a dedicated rule for a third server.\n• Pin any installed Android app to a dedicated server.",
+                                    "• Введите корневой домен (например, google.com, github.com, discord.com) - подтянутся все поддомены и связанные сервисы.\n• Введите конкретный поддомен (например, maps.google.com) - правило затронет ТОЛЬКО его и его дочерние ветки, без соседних сервисов.\n• Добавьте исключения (например, drive.google.com), чтобы вернуть отдельный сервис на основной сервер или перенаправить его отдельным правилом на третий сервер.\n• Выбирайте установленные приложения, чтобы принудительно вести их через нужный сервер.",
+                                    "• Enter a root domain (e.g. google.com, github.com, discord.com) to cover all subdomains and related services.\n• Enter a specific subdomain (e.g. maps.google.com) to match ONLY that branch without touching sibling services.\n• Add exclusions (e.g. drive.google.com) to send specific services back to the main server, or create a dedicated rule for a third server.\n• Pin any installed Android app to a dedicated server.",
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -514,7 +514,7 @@ fun ServerRoutingScreen(
                                 onValueChange = { testerDomainInput = it },
                                 singleLine = true,
                                 label = { Text(tr(isRu, "Домен для проверки", "Domain to test")) },
-                                placeholder = { Text("mail.google.com / drive.google.com / github.com") },
+                                placeholder = { Text("maps.google.com / drive.google.com / discord.com") },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Rounded.Public, contentDescription = null)
                                 },
@@ -967,7 +967,28 @@ private fun ServerRoutingRuleEditorDialog(
     }
 
     val selectedServer = servers.firstOrNull { it.id == selectedServerId }
-    val hasValidCustomDns = customDnsMode != RuleCustomDnsMode.INHERIT && customDnsValue.trim().isNotEmpty()
+    val hasValidCustomDns = remember(customDnsMode, customDnsValue) {
+        val trimmed = customDnsValue.trim()
+        when (customDnsMode) {
+            RuleCustomDnsMode.INHERIT -> true
+            RuleCustomDnsMode.IPV4 -> {
+                val parts = trimmed.split('.')
+                parts.size == 4 &&
+                    parts.all { part ->
+                        part.isNotEmpty() && part.all { it.isDigit() } && (part.toIntOrNull() in 0..255)
+                    } &&
+                    trimmed != "0.0.0.0" &&
+                    trimmed != "255.255.255.255"
+            }
+            RuleCustomDnsMode.DOH -> {
+                trimmed.startsWith("https://", ignoreCase = true) &&
+                    runCatching {
+                        val uri = java.net.URI(trimmed)
+                        !uri.host.isNullOrBlank() && uri.scheme.equals("https", ignoreCase = true)
+                    }.getOrDefault(false)
+            }
+        }
+    }
 
     fun commitTypedDomains() {
         val parsed = domainInput.split(',', ';', ' ', '\n')
@@ -1039,6 +1060,7 @@ private fun ServerRoutingRuleEditorDialog(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .imePadding()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1116,7 +1138,7 @@ private fun ServerRoutingRuleEditorDialog(
                         onValueChange = { ruleName = it },
                         singleLine = true,
                         label = { Text(tr(isRu, "Название правила (необязательно)", "Rule name (optional)")) },
-                        placeholder = { Text(tr(isRu, "Например: Работа / Медиа / Игры", "e.g. Work / Media / Gaming")) },
+                        placeholder = { Text(tr(isRu, "Например: Медиа / Сервисы / Игры", "e.g. Media / Services / Gaming")) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("rule_editor_name_input"),
@@ -1142,8 +1164,8 @@ private fun ServerRoutingRuleEditorDialog(
                                 Text(
                                     text = tr(
                                         isRu,
-                                        "Для корневых доменов (google.com, github.com, discord.com и др.) автоматически подхватит связанные домены. Для поддомена (mail.google.com) — строго только его ветку.",
-                                        "For root domains (google.com, github.com, discord.com, etc.) includes sibling & CDN domains. Specific subdomains (mail.google.com) always stay strictly scoped.",
+                                        "Для корневых доменов (google.com, github.com, discord.com и др.) автоматически подхватит связанные домены. Для поддомена (maps.google.com) - строго только его ветку.",
+                                        "For root domains (google.com, github.com, discord.com, etc.) includes sibling & CDN domains. Specific subdomains (maps.google.com) always stay strictly scoped.",
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1170,7 +1192,7 @@ private fun ServerRoutingRuleEditorDialog(
                                 singleLine = true,
                                 isError = domainBlockError != null,
                                 label = { Text(tr(isRu, "Домен или поддомен", "Domain or subdomain")) },
-                                placeholder = { Text("google.com / mail.google.com / github.com") },
+                                placeholder = { Text("google.com / maps.google.com / github.com") },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("rule_editor_domain_input"),
@@ -1555,6 +1577,7 @@ private fun ServerRoutingRuleEditorDialog(
                                 value = customDnsValue,
                                 onValueChange = { customDnsValue = it },
                                 singleLine = true,
+                                isError = !hasValidCustomDns,
                                 label = {
                                     Text(
                                         if (customDnsMode == RuleCustomDnsMode.DOH) {
@@ -1572,6 +1595,20 @@ private fun ServerRoutingRuleEditorDialog(
                                             "1.1.1.1 / 9.9.9.9 / 94.140.14.14"
                                         },
                                     )
+                                },
+                                supportingText = if (!hasValidCustomDns) {
+                                    {
+                                        Text(
+                                            text = if (customDnsMode == RuleCustomDnsMode.DOH) {
+                                                tr(isRu, "Укажите корректный HTTPS URL (https://...)", "Enter a valid HTTPS DoH URL (https://...)")
+                                            } else {
+                                                tr(isRu, "Укажите корректный IPv4-адрес (например 1.1.1.1)", "Enter a valid IPv4 address (e.g. 1.1.1.1)")
+                                            },
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                } else {
+                                    null
                                 },
                                 textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
                                 modifier = Modifier
@@ -1623,6 +1660,7 @@ private fun ServerRoutingRuleEditorDialog(
                     Spacer(modifier = Modifier.width(10.dp))
                     Button(
                         onClick = {
+                            if (!hasValidCustomDns) return@Button
                             val typedDomains = domainInput.split(',', ';', ' ', '\n')
                                 .mapNotNull { DomainEcosystemRegistry.normalizeDomain(it) }
                             val firstBlocked = typedDomains.firstNotNullOfOrNull { dom ->
@@ -1665,7 +1703,7 @@ private fun ServerRoutingRuleEditorDialog(
                             )
                         },
                         enabled = selectedServerId >= ServerRoutingRule.TARGET_MAIN_SERVER &&
-                            (customDnsMode == RuleCustomDnsMode.INHERIT || hasValidCustomDns) && (
+                            hasValidCustomDns && (
                             domains.isNotEmpty() ||
                                 DomainEcosystemRegistry.normalizeDomain(domainInput) != null ||
                                 selectedApps.isNotEmpty()

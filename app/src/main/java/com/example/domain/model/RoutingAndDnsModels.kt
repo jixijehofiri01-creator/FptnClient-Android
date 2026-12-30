@@ -16,7 +16,7 @@ enum class DnsMode(
     SMART_DNS_DOH(
         title = "Smart DNS (DoH)",
         shortTitle = "Smart DNS",
-        subtitle = "Внешние DoH-резолверы внутри туннеля",
+        subtitle = "Специальные DoH-резолверы внутри туннеля",
     ),
     ADBLOCK_DNS(
         title = "AdGuard DoH (блокировка рекламы)",
@@ -34,11 +34,11 @@ enum class DnsCategory(
     val title: String,
     val description: String,
 ) {
-    INTERNATIONAL(
+    INTERNATIONAL_SMART(
         title = "Международные домены",
-        description = "Международные DoH-резолверы вне зоны .ru",
+        description = "Резолверы вне зоны .ru для зарубежных сервисов",
     ),
-    RU_ZONE(
+    RU_ZONE_SMART(
         title = "Доменная зона .ru",
         description = "Серверы в зоне .ru с низким откликом из РФ",
     ),
@@ -142,7 +142,7 @@ enum class BypassRegion(
         directDomainRoots = setOf(
             "digikala.com", "aparat.com", "arvancloud.ir", "arvancloud.com", "snapp.ir", "snappfood.ir",
             "divar.ir", "shaparak.ir", "cafebazaar.ir", "myket.ir", "rubika.ir", "eitaa.com",
-            "bale.ai", "soroush-app.ir", "varzesh3.com", "telewebion.com", "namasha.com",
+            "soroush-app.ir", "varzesh3.com", "telewebion.com", "namasha.com",
             "filimo.com", "namava.ir", "torob.com", "sheypoor.com", "basalam.com", "alibaba.ir",
             "tapsi.ir", "soft98.ir", "bankmellat.ir", "bmi.ir", "bsi.ir", "tejaratbank.ir",
             "refah-bank.ir", "sb24.ir", "blu.bank", "parsian-bank.ir", "mci.ir", "irancell.ir",

@@ -573,24 +573,10 @@ internal fun OriginalFptnSettingsSection(
 }
 
 private fun requestOriginalBatteryExemption(context: Context, fallback: () -> Unit) {
-    val opened = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        runCatching {
-            val appDetails = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", context.packageName, null)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(appDetails)
-            true
-        }.recoverCatching {
-            val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(listIntent)
-            true
-        }.getOrDefault(false)
-    } else {
+    val opened = runCatching {
+        openAppBatterySettings(context)
         true
-    }
+    }.getOrDefault(false)
     if (!opened) fallback()
 }
 

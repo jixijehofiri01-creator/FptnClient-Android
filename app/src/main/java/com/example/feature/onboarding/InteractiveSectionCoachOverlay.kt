@@ -855,14 +855,14 @@ fun InteractiveSectionCoachOverlay(
                             }
 
                             AnimatedContent(
-                                targetState = Triple(topic.id, safeStepIndex, step),
+                                targetState = Pair(topic.id, step),
                                 transitionSpec = {
                                     fadeIn(tween(130)) togetherWith fadeOut(tween(90))
                                 },
                                 label = "coachStepText",
-                            ) { (_, _, animatedStep) ->
+                            ) { (_, targetStep) ->
                                 Text(
-                                    text = tr(animatedStep.textRu, animatedStep.textEn),
+                                    text = tr(targetStep.textRu, targetStep.textEn),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = cs.onSurface,
                                 )

@@ -65,7 +65,7 @@ object AppUpdateChecker {
             }
 
             val rawHtmlUrl = releaseJson.optString("html_url", "").trim()
-            val htmlUrl = rawHtmlUrl.takeIf { isTrustedGithubReleaseUrl(it) } ?: FptnConstants.FORK_RELEASES_URL
+            val htmlUrl = if (isTrustedGithubUrl(rawHtmlUrl)) rawHtmlUrl else FptnConstants.FORK_RELEASES_URL
             val notes = releaseJson.optString("body", "").trim()
             val assets = parseApkAssets(releaseJson.optJSONArray("assets"))
             val normalizedRemote = normalizeVersion(tagName)
@@ -96,15 +96,13 @@ object AppUpdateChecker {
 
     private class HttpStatusException(val statusCode: Int) : RuntimeException("HTTP $statusCode")
 
-    private const val MAX_GITHUB_JSON_BYTES = 1_048_576
-
     private fun fetchLatestReleaseJson(currentVersion: String): JSONObject? {
         val latestReq = buildGithubRequest(FptnConstants.FORK_RELEASES_API_URL, currentVersion)
         client.newCall(latestReq).execute().use { response ->
             when {
                 response.isSuccessful -> {
-                    val body = readBoundedBody(response.body, MAX_GITHUB_JSON_BYTES).orEmpty()
-                    if (body.isBlank()) throw IllegalStateException("Empty or oversized response")
+                    val body = readBodyUtf8Bounded(response.body, MAX_RELEASE_JSON_BYTES)
+                    if (body.isBlank()) throw IllegalStateException("Empty response")
                     return JSONObject(body)
                 }
                 response.code != 404 -> throw HttpStatusException(response.code)
@@ -116,7 +114,7 @@ object AppUpdateChecker {
         client.newCall(listReq).execute().use { response ->
             if (response.code == 404) return null
             if (!response.isSuccessful) throw HttpStatusException(response.code)
-            val body = readBoundedBody(response.body, MAX_GITHUB_JSON_BYTES).orEmpty()
+            val body = readBodyUtf8Bounded(response.body, MAX_RELEASE_JSON_BYTES)
             if (body.isBlank()) return null
             val array = JSONArray(body)
             for (i in 0 until array.length()) {
@@ -125,34 +123,6 @@ object AppUpdateChecker {
             }
             return null
         }
-    }
-
-    private fun readBoundedBody(body: ResponseBody?, maxBytes: Int): String? {
-        if (body == null) return null
-        if (body.contentLength() > maxBytes.toLong()) return null
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        body.byteStream().use { input ->
-            var total = 0
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                total += n
-                if (total > maxBytes) return null
-                out.write(buf, 0, n)
-            }
-        }
-        return out.toString(Charsets.UTF_8.name())
-    }
-
-    internal fun isTrustedGithubReleaseUrl(url: String): Boolean {
-        val parsed = url.trim().toHttpUrlOrNull() ?: return false
-        if (parsed.scheme != "https") return false
-        val host = parsed.host.lowercase()
-        return host == "github.com" ||
-            host == "objects.githubusercontent.com" ||
-            host == "release-assets.githubusercontent.com" ||
-            host.endsWith(".githubusercontent.com")
     }
 
     private fun buildGithubRequest(url: String, currentVersion: String): Request =
@@ -215,10 +185,40 @@ object AppUpdateChecker {
             val name = item.optString("name", "")
             val url = item.optString("browser_download_url", "")
             val size = item.optLong("size", 0L)
-            if (name.endsWith(".apk", ignoreCase = true) && isTrustedGithubReleaseUrl(url)) {
+            if (name.endsWith(".apk", ignoreCase = true) && isTrustedGithubUrl(url)) {
                 result += ReleaseApkAsset(name = name, downloadUrl = url, sizeBytes = size)
             }
         }
         return result
     }
+
+    private fun isTrustedGithubUrl(rawUrl: String): Boolean {
+        val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return false
+        if (!parsed.isHttps) return false
+        val host = parsed.host.lowercase()
+        return host == "github.com" ||
+            host.endsWith(".github.com") ||
+            host == "githubusercontent.com" ||
+            host.endsWith(".githubusercontent.com")
+    }
+
+    private fun readBodyUtf8Bounded(body: ResponseBody?, maxBytes: Int): String {
+        if (body == null) return ""
+        val declared = body.contentLength()
+        if (declared > maxBytes) throw IllegalStateException("Response exceeds $maxBytes bytes")
+        val input = body.byteStream()
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) throw IllegalStateException("Response exceeds $maxBytes bytes")
+            out.write(buf, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private const val MAX_RELEASE_JSON_BYTES = 512 * 1024
 }

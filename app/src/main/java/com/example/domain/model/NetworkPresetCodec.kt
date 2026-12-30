@@ -186,8 +186,6 @@ object NetworkPresetCodec {
                     } else {
                         null
                     }
-                    val decodedProbeSec = o.optInt("watchdog_probe_sec", 10).coerceIn(2, 25)
-                    val decodedStallSec = o.optInt("watchdog_stall_sec", 24).coerceIn(maxOf(4, decodedProbeSec + 2), 55)
                     add(
                         NetworkPreset(
                             id = id,
@@ -209,8 +207,8 @@ object NetworkPresetCodec {
                             overrideWatchdog = o.optBoolean("override_watchdog", true),
                             enableStallWatchdog = o.optBoolean("enable_stall_watchdog", true),
                             watchdogSensitivity = watchdogSensitivity,
-                            watchdogProbeSec = decodedProbeSec,
-                            watchdogStallSec = decodedStallSec,
+                            watchdogProbeSec = o.optInt("watchdog_probe_sec", 10).coerceIn(2, 25),
+                            watchdogStallSec = o.optInt("watchdog_stall_sec", 24).coerceIn(4, 55),
                             watchdogCooldownSec = o.optInt("watchdog_cooldown_sec", 35).coerceIn(10, 90),
                             overrideReconnect = o.optBoolean("override_reconnect", true),
                             reconnectOnFailure = o.optBoolean("reconnect_on_failure", true),

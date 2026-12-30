@@ -276,7 +276,17 @@ fun HomeScreen(
 
     // Periodically evaluate astronomical NOAA solar phase every 60s only when Home is active
     var solarMinuteTick by remember { mutableLongStateOf(0L) }
-    // Time-of-day and weather overlays removed for crisp, zero-overhead Home rendering
+    LaunchedEffect(settings.enableSolarAtmosphere, isRouteActive) {
+        if (settings.enableSolarAtmosphere && isRouteActive) {
+            while (true) {
+                solarMinuteTick = System.currentTimeMillis() / 60_000L
+                delay(60_000L)
+            }
+        }
+    }
+    val solarState = remember(settings.enableSolarAtmosphere, solarMinuteTick) {
+        if (settings.enableSolarAtmosphere) SolarAtmosphereEngine.evaluate() else null
+    }
 
     // Cache last error info so AnimatedVisibility fades & collapses smoothly when Error clears
     var cachedErrorInfo by remember { mutableStateOf<VpnErrorInfo?>(null) }
@@ -304,6 +314,13 @@ fun HomeScreen(
     val secondaryAccent = MaterialTheme.colorScheme.secondary
     val bgColor = MaterialTheme.colorScheme.background
 
+    val effectiveWeatherMode = remember(settings.weatherEffectMode, uiState.liveWeather.condition) {
+        when (settings.weatherEffectMode) {
+            WeatherEffectMode.AUTO_LOCATION -> uiState.liveWeather.condition
+            else -> settings.weatherEffectMode
+        }
+    }
+
     // Unrecognized server locations automatically resolve to Pirate Flag for the Mystery Glass Shatter reveal
     val activeHeroCountryCode = when (connState) {
         is VpnConnectionState.Connected -> connState.server.countryCode ?: com.example.domain.model.CountryFlagResolver.CODE_PIRATE
@@ -323,17 +340,32 @@ fun HomeScreen(
             .fillMaxSize()
             .background(bgColor)
             .drawBehind {
-                backdropBrushCache.drawBackdrop(
-                    scope = this,
-                    gradientStyle = settings.backgroundGradientStyle,
-                    statusAccent = statusAccentState.value,
-                    secondaryAccent = secondaryAccent,
-                    isConnected = isConnected,
-                )
+                // When Time-of-Day is OFF, render the soft rounded-oval frosted edge-glass in the chosen gradient palette.
+                // When Time-of-Day is ON, SolarAtmosphereBackdrop tints that exact same oval frosted glass in the time-of-day palette.
+                if (solarState == null || !isRouteActive) {
+                    backdropBrushCache.drawBackdrop(
+                        scope = this,
+                        gradientStyle = settings.backgroundGradientStyle,
+                        statusAccent = statusAccentState.value,
+                        secondaryAccent = secondaryAccent,
+                        isConnected = isConnected,
+                    )
+                }
             },
         contentAlignment = Alignment.TopCenter,
     ) {
         val reducedMotion = LocalReducedMotion.current
+
+        // Subtle rounded-oval frosted edge-glass tinted in the current Time-of-Day palette
+        if (solarState != null && isRouteActive) {
+            com.example.core.ui.effects.SolarAtmosphereBackdrop(
+                solarState = solarState,
+                intensity = settings.solarAtmosphereIntensity,
+                animate = !reducedMotion,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
         val isTabletTwoPane = maxWidth >= 600.dp
 
         // Large atmospheric silk-cloth flag backdrop (pauses GPU physics loop when off Home route)
@@ -354,11 +386,37 @@ fun HomeScreen(
             matrixZoom = settings.flagMatrixZoom,
             highlightAvailableServers = settings.flagMatrixHighlightServers,
             availableServerCountryCodes = availableServerCountryCodes,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (isTabletTwoPane) 460.dp else 380.dp)
-                .align(Alignment.TopCenter),
+            modifier = Modifier.fillMaxSize(),
         )
+
+        // Smooth crossfaded 3D volumetric weather atmosphere (only runs while Home route is active - zero background GPU waste!)
+        if (isRouteActive) {
+            androidx.compose.animation.Crossfade(
+                targetState = effectiveWeatherMode,
+                animationSpec = tween(durationMillis = 1400, easing = SmoothEase),
+                label = "weatherSmoothCrossfade",
+                modifier = Modifier.fillMaxSize(),
+            ) { targetWeather ->
+                if (targetWeather != WeatherEffectMode.OFF && targetWeather != WeatherEffectMode.AUTO_LOCATION) {
+                    WeatherAtmosphereOverlay(
+                        mode = targetWeather,
+                        intensity = settings.weatherIntensity,
+                        windStrength = settings.weatherWindStrength,
+                        fogDepth = settings.weatherFogDepth,
+                        enableHaptics = settings.enableHaptics && settings.enableWeatherHaptics,
+                        onRaindropImpact = { strength, isDrizzle, isHeavy ->
+                            hapticEngine.onRaindropImpact(
+                                intensity = strength,
+                                isDrizzle = isDrizzle,
+                                isHeavy = isHeavy,
+                            )
+                        },
+                        onThunderPulse = { hapticEngine.onDistantThunder() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
 
         val heroHeaderSection: @Composable () -> Unit = {
             val rootActiveMode = uiState.isRootAvailable && settings.useRootMode
@@ -462,7 +520,7 @@ fun HomeScreen(
             val subtitleText = when (connState) {
                 is VpnConnectionState.Connected -> buildString {
                     append("${connState.server.cleanDisplayTitle} • ${connState.assignedIp}")
-                    if (connState.isRootMode) append(" • Stealth")
+                    if (connState.isRootMode) append(" • Root")
                     if (!connState.activeDohUrl.isNullOrBlank()) {
                         append(" • DoH")
                     } else {
@@ -1042,6 +1100,7 @@ fun HomeScreen(
             val density = LocalDensity.current
             val statusBarTopPx = with(density) { statusBarTop.toPx() }
             val topFadeEndPx = with(density) { (statusBarTop + 22.dp).toPx() }
+            val bottomFadePx = with(density) { 20.dp.toPx() }
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1066,12 +1125,26 @@ fun HomeScreen(
                                 blendMode = BlendMode.DstIn,
                             )
                         }
+                        if (bottomFadePx > 1f && size.height > bottomFadePx * 2f) {
+                            val startY = size.height - bottomFadePx
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.Black,
+                                    1.0f to Color.Transparent,
+                                    startY = startY,
+                                    endY = size.height,
+                                ),
+                                topLeft = Offset(0f, startY),
+                                size = Size(size.width, bottomFadePx),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
                     },
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
                     top = statusBarTop + 12.dp,
-                    bottom = bottomNavInset + 12.dp,
+                    bottom = bottomNavInset + 18.dp,
                 ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

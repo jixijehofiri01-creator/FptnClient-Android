@@ -1287,8 +1287,8 @@ private fun ContributorAvatarChip(
     LaunchedEffect(contributor.avatarUrl) {
         val url = contributor.avatarUrl
         if (!url.isNullOrBlank()) {
-            val sizedUrl = if (url.contains('?')) "$url&s=64" else "$url?s=64"
-            avatar = SponsorsFetcher.loadGithubImage(sizedUrl)
+            val sep = if ('?' in url) '&' else '?'
+            avatar = SponsorsFetcher.loadGithubImage("${url}${sep}s=64")
         }
     }
 

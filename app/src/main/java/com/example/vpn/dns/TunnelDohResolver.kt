@@ -103,10 +103,10 @@ class TunnelDohResolver(
             if (protectSocket != null) {
                 socketFactory(
                     object : SocketFactory() {
-                        override fun createSocket(): Socket = Socket().also { sock ->
-                            if (!protectSocket(sock)) {
-                                runCatching { sock.close() }
-                                throw java.io.IOException("Failed to protect DoH socket")
+                        override fun createSocket(): Socket = Socket().also { socket ->
+                            if (!protectSocket(socket)) {
+                                runCatching { socket.close() }
+                                throw java.io.IOException("VpnService.protect() rejected DoH socket")
                             }
                         }
                         override fun createSocket(host: String, port: Int): Socket =
@@ -139,7 +139,7 @@ class TunnelDohResolver(
                             val socket = Socket()
                             if (!protectSocket(socket)) {
                                 runCatching { socket.close() }
-                                throw java.io.IOException("Failed to protect DoH socket")
+                                throw java.io.IOException("VpnService.protect() rejected DoH socket")
                             }
                             try {
                                 if (local != null) socket.bind(local)
@@ -771,8 +771,8 @@ class TunnelDohResolver(
             out[23] = packet[ihl + 1]
 
             // RFC 793 §3.4:
-            // - Established segment (ACK set, e.g. TLS ClientHello): SEQ = origAck, RST|ACK with ACK = origSeq + payloadLen.
-            // - Initial SYN (no ACK): SEQ = 0, RST|ACK with ACK = origSeq + 1.
+            // - If ACK bit is set on incoming segment: SeqNum = origAck, Flags = RST (0x04)
+            // - Otherwise (e.g. SYN): SeqNum = 0, AckNum = origSeq + max(segLen, 1), Flags = RST+ACK (0x14)
             val origSeq = ((packet[ihl + 4].toLong() and 0xFFL) shl 24) or
                 ((packet[ihl + 5].toLong() and 0xFFL) shl 16) or
                 ((packet[ihl + 6].toLong() and 0xFFL) shl 8) or
@@ -781,15 +781,15 @@ class TunnelDohResolver(
                 ((packet[ihl + 9].toLong() and 0xFFL) shl 16) or
                 ((packet[ihl + 10].toLong() and 0xFFL) shl 8) or
                 (packet[ihl + 11].toLong() and 0xFFL)
-            val origTcpHdrLen = ((packet[ihl + 12].toInt() ushr 4) and 0x0F) * 4
-            val origFlags = packet[ihl + 13].toInt() and 0xFF
-            val hasAck = (origFlags and 0x10) != 0
-            val ipTotalLen = ((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF)
-            val payloadLen = (ipTotalLen - ihl - origTcpHdrLen).coerceAtLeast(0)
-
+            val tcpHeaderLen = (((packet[ihl + 12].toInt() ushr 4) and 0x0F) * 4).coerceAtLeast(20)
+            val ipTotalLen = (((packet[2].toInt() and 0xFF) shl 8) or (packet[3].toInt() and 0xFF))
+                .coerceIn(ihl + tcpHeaderLen, length)
+            val payloadLen = (ipTotalLen - ihl - tcpHeaderLen).coerceAtLeast(0)
+            val synOrFin = (if ((flags and 0x02) != 0) 1 else 0) + (if ((flags and 0x01) != 0) 1 else 0)
+            val segLen = (payloadLen + synOrFin).coerceAtLeast(1)
+            val hasAck = (flags and 0x10) != 0
             val seqNum = if (hasAck) origAck else 0L
-            val ackAdvance = if (payloadLen > 0) payloadLen.toLong() else 1L
-            val ackNum = (origSeq + ackAdvance) and 0xFFFFFFFFL
+            val ackNum = (origSeq + segLen.toLong()) and 0xFFFFFFFFL
 
             out[24] = ((seqNum ushr 24) and 0xFFL).toByte()
             out[25] = ((seqNum ushr 16) and 0xFFL).toByte()

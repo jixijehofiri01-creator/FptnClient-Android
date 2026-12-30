@@ -352,8 +352,8 @@ fun DnsSettingsScreen(
                         }
                         Text(
                             text = tr(
-                                "Внешние DoH-резолверы внутри туннеля помогают открывать зарубежные сервисы без потери скорости на обычных сайтах. Международные адреса (без .ru) реже попадают под локальные сбои маршрутизации.",
-                                "External DoH resolvers inside the tunnel improve access to international services without slowing down regular traffic. Non-.ru endpoints are less affected by local routing issues.",
+                                "Специальные DoH-резолверы внутри туннеля для стабильного доступа к зарубежным сервисам и ресурсам без потери скорости на обычных сайтах. Международные адреса (без .ru) реже попадают под локальные сбои маршрутизации.",
+                                "Specialized DoH resolvers inside the tunnel for reliable access to international services without slowing down regular traffic. Non-.ru endpoints are less affected by local routing issues.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -462,8 +462,8 @@ fun DnsSettingsScreen(
                             val count = settings.savedDnsEntries.count { it.category == cat }
                             if (count > 0) {
                                 val shortLabel = when (cat) {
-                                    DnsCategory.INTERNATIONAL -> tr("Международные ($count)", "Global ($count)")
-                                    DnsCategory.RU_ZONE -> tr("Зона .ru ($count)", ".ru zone ($count)")
+                                    DnsCategory.INTERNATIONAL_SMART -> tr("Международные ($count)", "Global ($count)")
+                                    DnsCategory.RU_ZONE_SMART -> tr("Зона .ru ($count)", ".ru zone ($count)")
                                     DnsCategory.PUBLIC_RESERVE -> tr("Базовые ($count)", "Public ($count)")
                                     DnsCategory.CUSTOM -> tr("Свои ($count)", "Custom ($count)")
                                 }
@@ -710,11 +710,11 @@ fun DnsSettingsScreen(
                     UnifiedInfoBanner(
                         icon = Icons.Rounded.Bolt,
                         title = tr(
-                            "Хотите выбрать сервер из каталога (${VpnSettings.DEFAULT_DNS_ENTRIES.size} DoH) или замерить пинг?",
-                            "Want to pick from ${VpnSettings.DEFAULT_DNS_ENTRIES.size} DoH resolvers or test latency?",
+                            "Хотите выбрать сервер из каталога (${settings.savedDnsEntries.size} DoH) или замерить пинг?",
+                            "Want to pick from ${settings.savedDnsEntries.size} DoH resolvers or test latency?",
                         ),
                         subtitle = tr(
-                            "Переключите режим на «Свой DNS (DoH)» — откроется полный каталог с замером задержки и выбором самого быстрого резолвера.",
+                            "Переключите режим на «Свой DNS (DoH)» - откроется полный каталог с поиском самого быстрого сервера.",
                             "Switch to Custom DNS (DoH) to browse the full catalog and benchmark the fastest resolver.",
                         ),
                         actionLabel = tr("Открыть каталог DoH DNS", "Open DoH DNS catalog"),

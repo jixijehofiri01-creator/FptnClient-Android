@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -197,6 +198,7 @@ fun OriginalFptnBypassScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .navigationBarsPadding()
                 .testTag("orig_bypass_list"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -599,7 +601,7 @@ fun OriginalFptnPerAppScreen(
         onLoadInstalledApps()
     }
 
-    val systemPackages by produceState<Set<String>>(initialValue = emptySet(), key1 = installedApps, key2 = context) {
+    val systemPackages by produceState(initialValue = emptySet<String>(), installedApps, context) {
         value = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             installedApps.mapNotNull { info ->
@@ -661,6 +663,7 @@ fun OriginalFptnPerAppScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .navigationBarsPadding()
                 .testTag("orig_perapp_list"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -690,21 +693,36 @@ fun OriginalFptnPerAppScreen(
                                 .padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = tr(
-                                        "Обходить VPN для доменов исключений (активно всегда)",
-                                        "Bypass VPN for excluded domains (always active)",
-                                    ),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                Text(
-                                    text = tr(
-                                        "Собственных доменов напрямую: ${settings.customDirectDomains.size}",
-                                        "Custom direct domains: ${settings.customDirectDomains.size}",
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tr(
+                                            "Обходить VPN для доменов исключений",
+                                            "Bypass VPN for excluded domains",
+                                        ),
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        text = tr(
+                                            "Собственных доменов: ${settings.customDirectDomains.size}",
+                                            "Custom domains: ${settings.customDirectDomains.size}",
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Switch(
+                                    checked = settings.smartRfRouting,
+                                    enabled = !isVpnActive,
+                                    onCheckedChange = { enabled ->
+                                        hapticEngine.performToggle(view, enabled)
+                                        onSetSplitTunnelDomainsEnabled(enabled)
+                                    },
+                                    modifier = Modifier.testTag("orig_perapp_domains_switch"),
                                 )
                             }
                             UnifiedActionButton(
@@ -1019,6 +1037,7 @@ fun OriginalFptnExperimentalScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
                 .navigationBarsPadding()
                 .testTag("orig_exp_list"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
@@ -1074,19 +1093,29 @@ fun OriginalFptnExperimentalScreen(
                 }
             }
 
-            // 3. Force-VPN domains list (distinct from Per-App direct bypass domains)
+            // 3. Forced-VPN domain list (distinct from Per-App direct exclusions)
             item(key = "orig_exp_blacklist") {
                 OrigExpCard(
-                    title = tr("Домены принудительно через VPN", "Force-VPN domains"),
+                    title = tr("Чёрный список доменов (через VPN)", "Domain list (via VPN)"),
                     description = tr(
-                        "Направлять указанные домены строго через VPN (кроме защищённых РФ-доменов).",
-                        "Always route specified domains through VPN (except protected RU domains).",
+                        "Домены из этого списка принудительно направляются через VPN-туннель.",
+                        "Domains in this list are always routed through the VPN tunnel.",
                     ),
                 ) {
+                    OrigExpSwitchRow(
+                        label = tr("Умная маршрутизация доменов", "Enable smart domain routing"),
+                        checked = settings.smartRfRouting,
+                        enabled = !isVpnActive,
+                        testTag = "orig_exp_blacklist_switch",
+                        onCheckedChange = { enabled ->
+                            hapticEngine.performToggle(view, enabled)
+                            onSetDomainBlacklistEnabled(enabled)
+                        },
+                    )
                     UnifiedActionButton(
                         label = tr(
-                            "Редактировать VPN-домены (${settings.customVpnDomains.size})",
-                            "Edit VPN domains (${settings.customVpnDomains.size})",
+                            "Редактировать домены (${settings.customVpnDomains.size})",
+                            "Edit domains (${settings.customVpnDomains.size})",
                         ),
                         style = UnifiedButtonStyle.TONAL,
                         enabled = !isVpnActive,
@@ -1382,7 +1411,7 @@ fun OriginalFptnExperimentalScreen(
             mutableStateOf(settings.customVpnDomains.sorted().joinToString("\n"))
         }
         UnifiedPopupDialog(
-            title = tr("Домены принудительно через VPN", "Force-VPN domains"),
+            title = tr("Чёрный список доменов (через VPN)", "Domain list (via VPN)"),
             confirmLabel = tr("Сохранить", "Save"),
             dismissLabel = tr("Отмена", "Cancel"),
             onDismiss = { showBlacklistDialog = false },

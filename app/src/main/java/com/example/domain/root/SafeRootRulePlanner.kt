@@ -560,30 +560,36 @@ object SafeRootRulePlanner {
         }
 
         // Isolated IPv6 leak guard when IPv6 tunneling is disabled in Root mode:
-        // Blocks IPv6 DNS/DoT and public IPv6 bypass while keeping loopback, link-local, ULA, and appUid intact.
-        if (!allowIpv6 && dnsRedirectEnabled) {
+        // Blocks both IPv6 DNS/DoT and global unicast IPv6 (2000::/3) leaks while exempting
+        // loopback, our own UID, and split-tunnel bypassed UIDs.
+        if (!allowIpv6) {
             commands.add("ip6tables -w -t filter -N $CHAIN_DNS_GUARD 2>/dev/null || true")
             commands.add("ip6tables -w -t filter -F $CHAIN_DNS_GUARD 2>/dev/null || true")
             commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -o lo -j RETURN 2>/dev/null || true")
             commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d ::1/128 -j RETURN 2>/dev/null || true")
-            commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d fe80::/10 -j RETURN 2>/dev/null || true")
-            commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d fc00::/7 -j RETURN 2>/dev/null || true")
             commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -m owner --uid-owner $appUid -j RETURN 2>/dev/null || true")
-            commands.add(
-                "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p udp --dport 53 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || " +
-                    "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p udp --dport 53 -j DROP 2>/dev/null || true",
-            )
-            commands.add(
-                "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 53 -j REJECT --reject-with tcp-reset 2>/dev/null || " +
-                    "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 53 -j DROP 2>/dev/null || true",
-            )
-            if (blockDotTcp853) {
-                commands.add(
-                    "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 853 -j REJECT --reject-with tcp-reset 2>/dev/null || " +
-                        "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 853 -j DROP 2>/dev/null || true",
-                )
+            for (uid in nonRootBypassUids) {
+                if (uid >= 0) {
+                    commands.add("ip6tables -w -t filter -A $CHAIN_DNS_GUARD -m owner --uid-owner $uid -j RETURN 2>/dev/null || true")
+                }
             }
-            // Also block direct public IPv6 traffic (HTTPS/QUIC over cached AAAA or literal IPv6)
+            if (dnsRedirectEnabled) {
+                commands.add(
+                    "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p udp --dport 53 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || " +
+                        "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p udp --dport 53 -j DROP 2>/dev/null || true",
+                )
+                commands.add(
+                    "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 53 -j REJECT --reject-with tcp-reset 2>/dev/null || " +
+                        "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 53 -j DROP 2>/dev/null || true",
+                )
+                if (blockDotTcp853) {
+                    commands.add(
+                        "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 853 -j REJECT --reject-with tcp-reset 2>/dev/null || " +
+                            "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -p tcp --dport 853 -j DROP 2>/dev/null || true",
+                    )
+                }
+            }
+            // Reject global unicast IPv6 traffic so apps fail over immediately to tunneled IPv4 (no IPv6 leak)
             commands.add(
                 "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d 2000::/3 -j REJECT --reject-with icmp6-adm-prohibited 2>/dev/null || " +
                     "ip6tables -w -t filter -A $CHAIN_DNS_GUARD -d 2000::/3 -j DROP 2>/dev/null || true",

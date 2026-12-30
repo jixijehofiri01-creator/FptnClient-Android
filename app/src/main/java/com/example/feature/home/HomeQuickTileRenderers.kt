@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Apps
@@ -53,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -492,7 +495,7 @@ internal fun RenderQuickTile(
                 QuickOptionPickerDialog(
                     title = tr("Регион прямого обхода", "Direct bypass region"),
                     subtitle = tr("Местные банки, сервисы и госсайты идут напрямую без VPN", "Local banks, services, and gov sites connect directly"),
-                    options = BypassRegion.selectableEntries.map { region ->
+                    options = BypassRegion.selectableEntriesFor(isRootAvailable).map { region ->
                         QuickSheetOption(
                             key = "region_${region.name}",
                             title = region.localizedTitle(),
@@ -773,14 +776,18 @@ private fun VpnHotspotQuickTile(
         tier = if (isHotspotOn) GlassTier.ELEVATED else GlassTier.CARD,
         isLocked = !isRootAvailable,
         onClick = {
-            if (isRootAvailable) hotspotSheetOpen = true else onOpenHotspotSettings()
+            if (isRootAvailable) {
+                hotspotSheetOpen = true
+            } else {
+                onOpenHotspotSettings()
+            }
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxSize(),
     ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(32.dp),
+                    .height(34.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -798,46 +805,37 @@ private fun VpnHotspotQuickTile(
                         },
                         modifier = Modifier.size(22.dp),
                     )
-                    if (showLiveBadge && isHotspotOn) {
-                        Surface(
-                            modifier = Modifier.size(7.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiary,
-                        ) {}
+                    if (showLiveBadge && isRootAvailable) {
+                        QuickLiveDot()
                     }
                 }
-                Switch(
-                    checked = isHotspotOn,
-                    enabled = isRootAvailable,
-                    onCheckedChange = {
-                        if (isRootAvailable) {
-                            onToggleHotspotSharing()
-                        }
-                    },
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = 0.84f
-                            scaleY = 0.84f
-                        }
-                        .testTag("quick_vpn_hotspot_switch"),
-                )
+                Box(
+                    modifier = Modifier.height(34.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Switch(
+                        checked = isHotspotOn,
+                        enabled = isRootAvailable,
+                        onCheckedChange = {
+                            if (isRootAvailable) {
+                                onToggleHotspotSharing()
+                            }
+                        },
+                        modifier = Modifier
+                            .requiredHeight(48.dp)
+                            .graphicsLayer {
+                                scaleX = 0.78f
+                                scaleY = 0.78f
+                                transformOrigin = TransformOrigin(1f, 0.5f)
+                            }
+                            .testTag("quick_vpn_hotspot_switch"),
+                    )
+                }
             }
-            Column {
-                Text(
-                    text = tr("Раздача VPN", "VPN Hotspot"),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            QuickTileTextBlock(
+                title = tr("Раздача VPN", "VPN Hotspot"),
+                subtitle = subtitleText,
+            )
     }
 
     if (hotspotSheetOpen && isRootAvailable) {
@@ -933,6 +931,15 @@ private fun VpnHotspotQuickTile(
     }
 }
 
+@Composable
+private fun QuickLiveDot() {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.tertiary,
+        modifier = Modifier.size(6.dp),
+    ) {}
+}
+
 /**
  * Single shared quick-tile shell so every Home quick tile (hotspot, dropdown, toggle, nav, add)
  * uses identical rounding, Glass effect, standardCardBorder, OLED contrast, and expressive press bounce.
@@ -950,21 +957,31 @@ private fun QuickTileCardShell(
 ) {
     val cs = MaterialTheme.colorScheme
     val isPureOled = LocalIsOledTheme.current
+    val interaction = rememberExpressiveInteractionSource()
+    val shape = rememberExpressiveShape(
+        interactionSource = interaction,
+        selected = highlighted,
+        restingRadius = 22.dp,
+        selectedRadius = 22.dp,
+        pressedRadius = 16.dp,
+    )
     val baseBg = when {
         highlighted -> if (isPureOled) cs.primaryContainer.copy(alpha = 0.30f) else cs.secondaryContainer.copy(alpha = 0.70f)
         subtleContainer -> cs.surfaceContainerLowest
         else -> cs.surfaceContainerLow
     }
     Card(
-        onClick = onClick,
         modifier = modifier
-            .height(QUICK_TILE_HEIGHT)
+            .fillMaxSize()
+            .expressiveBounce(interaction, pressedScale = 0.965f)
             .testTag(testTag)
+            .glassSurfaceEffect(cornerRadius = 22.dp, tier = tier, variantSeed = testTag.hashCode())
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .let { if (isLocked) it.alpha(0.58f) else it },
-        shape = RoundedCornerShape(if (highlighted) 22.dp else 26.dp),
+        shape = shape,
         border = standardCardBorder(selected = highlighted, tier = tier),
         colors = CardDefaults.cardColors(
-            containerColor = baseBg,
+            containerColor = glassContainerColor(baseBg, tier = tier),
         ),
     ) {
         Column(
@@ -973,6 +990,29 @@ private fun QuickTileCardShell(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             content = content,
+        )
+    }
+}
+
+@Composable
+private fun QuickTileTextBlock(
+    title: String,
+    subtitle: String,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -990,7 +1030,9 @@ internal fun QuickAddPlaceholderTile(
         modifier = modifier,
     ) {
         Box(
-            modifier = Modifier.height(32.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             Icon(
@@ -1000,22 +1042,10 @@ internal fun QuickAddPlaceholderTile(
                 modifier = Modifier.size(22.dp),
             )
         }
-        Column {
-            Text(
-                text = tr("Добавить модуль", "Add tile"),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = tr("Ещё доступно: $availableCount", "Available: $availableCount"),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        QuickTileTextBlock(
+            title = tr("Добавить модуль", "Add tile"),
+            subtitle = tr("Ещё доступно: $availableCount", "Available: $availableCount"),
+        )
     }
 }
 
@@ -1095,7 +1125,7 @@ private fun QuickDropdownTile(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp),
+                .height(34.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1112,22 +1142,7 @@ private fun QuickDropdownTile(
                 modifier = Modifier.size(if (isLocked) 16.dp else 20.dp),
             )
         }
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        QuickTileTextBlock(title = title, subtitle = subtitle)
     }
 }
 
@@ -1150,8 +1165,12 @@ private fun QuickToggleTile(
         tier = if (checked) GlassTier.ELEVATED else GlassTier.CARD,
         isLocked = isLocked,
         onClick = {
-            if (!isLocked) {
-                if (onOpenSettings != null) onOpenSettings() else onToggle(!checked)
+            if (isLocked) {
+                onToggle(!checked)
+            } else if (onOpenSettings != null) {
+                onOpenSettings()
+            } else {
+                onToggle(!checked)
             }
         },
         modifier = modifier,
@@ -1159,7 +1178,7 @@ private fun QuickToggleTile(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp),
+                .height(34.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1177,12 +1196,8 @@ private fun QuickToggleTile(
                     },
                     modifier = Modifier.size(22.dp),
                 )
-                if (showLiveBadge && checked && !isLocked) {
-                    Surface(
-                        modifier = Modifier.size(7.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    ) {}
+                if (showLiveBadge && !isLocked) {
+                    QuickLiveDot()
                 }
             }
             if (isLocked) {
@@ -1193,32 +1208,25 @@ private fun QuickToggleTile(
                     modifier = Modifier.size(18.dp),
                 )
             } else {
-                Switch(
-                    checked = checked,
-                    onCheckedChange = onToggle,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = 0.84f
-                        scaleY = 0.84f
-                    },
-                )
+                Box(
+                    modifier = Modifier.height(34.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Switch(
+                        checked = checked,
+                        onCheckedChange = onToggle,
+                        modifier = Modifier
+                            .requiredHeight(48.dp)
+                            .graphicsLayer {
+                                scaleX = 0.78f
+                                scaleY = 0.78f
+                                transformOrigin = TransformOrigin(1f, 0.5f)
+                            },
+                    )
+                }
             }
         }
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        QuickTileTextBlock(title = title, subtitle = subtitle)
     }
 }
 
@@ -1237,7 +1245,7 @@ private fun QuickNavTile(
     QuickTileCardShell(
         testTag = testTag,
         highlighted = highlighted,
-        tier = if (highlighted) GlassTier.ELEVATED else GlassTier.PILL,
+        tier = if (highlighted) GlassTier.ELEVATED else GlassTier.CARD,
         isLocked = isLocked,
         onClick = onClick,
         modifier = modifier,
@@ -1245,7 +1253,7 @@ private fun QuickNavTile(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(32.dp),
+                .height(34.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1259,12 +1267,8 @@ private fun QuickNavTile(
                     tint = if (isLocked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
                 )
-                if (showLiveBadge && highlighted && !isLocked) {
-                    Surface(
-                        modifier = Modifier.size(7.dp),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    ) {}
+                if (showLiveBadge && !isLocked) {
+                    QuickLiveDot()
                 }
             }
             if (isLocked) {
@@ -1274,23 +1278,15 @@ private fun QuickNavTile(
                     tint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.size(16.dp),
                 )
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        QuickTileTextBlock(title = title, subtitle = subtitle)
     }
 }

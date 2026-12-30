@@ -108,18 +108,18 @@ fun ServerPickerSheet(
         servers.map { it.profileName }.filter { it.isNotBlank() }.distinct()
     }
     var selectedProfileFilter by remember { mutableStateOf<String?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+
     LaunchedEffect(profileNames) {
-        if (selectedProfileFilter != null && (profileNames.size <= 1 || selectedProfileFilter !in profileNames)) {
+        if (selectedProfileFilter != null && selectedProfileFilter !in profileNames) {
             selectedProfileFilter = null
         }
     }
-    val activeProfileFilter = selectedProfileFilter?.takeIf { profileNames.size > 1 && it in profileNames }
-    var searchQuery by remember { mutableStateOf("") }
 
-    val filteredServers = remember(servers, activeProfileFilter, searchQuery, sortOrder) {
+    val filteredServers = remember(servers, selectedProfileFilter, searchQuery, sortOrder) {
         val q = searchQuery.trim().lowercase()
         val base = servers.filter { srv ->
-            (activeProfileFilter == null || srv.profileName == activeProfileFilter) &&
+            (selectedProfileFilter == null || srv.profileName == selectedProfileFilter) &&
                 (q.isEmpty() ||
                     srv.displayTitle.lowercase().contains(q) ||
                     srv.host.lowercase().contains(q))
@@ -389,7 +389,7 @@ fun ServerPickerSheet(
                             .fillMaxWidth()
                             .weight(1f, fill = false)
                             .testTag("server_picker_list"),
-                        contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
+                        contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(

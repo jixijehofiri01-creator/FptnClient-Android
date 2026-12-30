@@ -10,17 +10,12 @@ app/build/
 
 # IDE & OS metadata
 *.iml
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
+/.idea/
 .DS_Store
 Thumbs.db
 local.properties
 
-# Local workspace & environment files
+# Local environment files
 .env
 .env.*
 *.log

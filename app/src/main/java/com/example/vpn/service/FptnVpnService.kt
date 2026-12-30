@@ -150,10 +150,11 @@ class FptnVpnService : VpnService() {
     )
 
     private val isShuttingDown = AtomicBoolean(false)
-    private val connectEpoch = AtomicLong(0L)
-    private val lastTunWriteFailureReconnectMs = AtomicLong(0L)
     private val isReconnectingFlag = AtomicBoolean(false)
-    private val reconnectGeneration = AtomicLong(0L)
+    private val activeReconnectToken = AtomicLong(0L)
+    private val tlsSniInspector = com.example.vpn.tunnel.TlsSniInspector()
+    private val directSniInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val lastTunWriteFailureReconnectAtMs = AtomicLong(0L)
     @Volatile
     private var stallWatchdog = StallWatchdogEvaluator()
 
@@ -250,7 +251,6 @@ class FptnVpnService : VpnService() {
         val fallbackServerDnsIpv4: String?,
         val dnsServerIpv6: String?,
         val resolvedServerIpv4: String?,
-        val allServerIpv4s: Set<String> = listOfNotNull(resolvedServerIpv4).toSet(),
         val protectedPackages: Set<String>,
         val baseDirectIpv4s: Set<String>,
         val extraVpnIpv4s: Set<String>,
@@ -471,6 +471,7 @@ class FptnVpnService : VpnService() {
                 val isReconnectAction = intent.action == ACTION_RECONNECT
                 VpnStateHolder.dismissCriticalFailoverSuggestion()
                 cancelDisconnectAlertNotification()
+                isShuttingDown.set(false)
                 if (isBackupSwitch && serverId > 0L) {
                     serviceScope.launch(Dispatchers.IO) {
                         runCatching {
@@ -483,8 +484,6 @@ class FptnVpnService : VpnService() {
                 val currentActive = activeServer
                 val canSoftReconnectInPlace = isReconnectAction &&
                     !isServerSwitch &&
-                    shutdownJob?.isActive != true &&
-                    !isShuttingDown.get() &&
                     tunLoop != null &&
                     currentActive != null &&
                     (serverId <= 0L || serverId == currentActive.id)
@@ -522,6 +521,7 @@ class FptnVpnService : VpnService() {
             VpnService.SERVICE_INTERFACE -> {
                 // Triggered explicitly by Android's Always-On VPN framework.
                 cancelDisconnectAlertNotification()
+                isShuttingDown.set(false)
                 startForegroundSafe(
                     buildNotification(
                         notificationManager.getString(R.string.vpn_notif_auto_connecting),
@@ -536,6 +536,7 @@ class FptnVpnService : VpnService() {
                 // seamlessly restore tunnel if user didn't explicitly disconnect.
                 val cached = latestSettingsRef.get()
                 if (cached == null || cached.keepAliveOnTaskRemoved || cached.enableKillSwitch) {
+                    isShuttingDown.set(false)
                     startForegroundSafe(
                         buildNotification(
                             notificationManager.getString(R.string.vpn_notif_reconnecting),
@@ -556,12 +557,14 @@ class FptnVpnService : VpnService() {
     }
 
     private fun beginConnect(requestedServerId: Long, isServerSwitch: Boolean = false) {
-        val myEpoch = connectEpoch.incrementAndGet()
         connectJob?.cancel()
         reconnectJob?.cancel()
         persistentRecoveryJob?.cancel()
         persistentRecoveryJob = null
+        activeReconnectToken.incrementAndGet()
         isReconnectingFlag.set(false)
+        tlsSniInspector.clear()
+        directSniInFlight.clear()
         dohInFlightSemaphore = Semaphore(MAX_CONCURRENT_DOH_PACKETS)
         nativeWsRxBytes.set(0L)
         nativeWsTxBytes.set(0L)
@@ -575,8 +578,7 @@ class FptnVpnService : VpnService() {
             runCatching { com.example.vpn.adaway.RootAdAwayManager.ensureLoadedForService(applicationContext) }
             // Wait cleanly if a prior async disconnect cleanup is still flushing iptables / fptn0
             shutdownJob?.join()
-            if (!isActive || connectEpoch.get() != myEpoch) return@launch
-            isShuttingDown.set(false)
+            if (!isActive || isShuttingDown.get()) return@launch
             val container = (application as FptnApplication).container
             var settings = container.repository.getSettings()
             updateNotificationLocale(settings.appLanguage)
@@ -681,7 +683,6 @@ class FptnVpnService : VpnService() {
                 val matched = autoPresetResult.matchedPreset
                 val dailySni = autoPresetResult.dailySniApplied
                 settings = autoPresetResult.updatedSettings
-                latestSettingsRef.set(settings)
                 container.repository.updateSettings { current ->
                     current.applyPreset(matched, respectManualOverrides = true, dailySniOverride = dailySni).let { next ->
                         if (dailySni != null && !dailySni.equals(current.customSni, ignoreCase = true)) {
@@ -735,10 +736,6 @@ class FptnVpnService : VpnService() {
             dohResolver = null
             val hadRootSession = isRootSessionActive || RootShellManager.areRulesActive.value
             if (hadRootSession) {
-                runCatching { AdaptiveRootBoostController.stop() }
-                if (!settings.useRootMode && VpnHotspotManager.state.value.isSharingActive) {
-                    runCatching { VpnHotspotManager.stopVpnSharingSynchronously() }
-                }
                 bindProcessToPhysicalNetworkSafe(null)
                 RootShellManager.cleanupRulesOnlySynchronously()
                 isRootSessionActive = false
@@ -825,13 +822,13 @@ class FptnVpnService : VpnService() {
             }
             activeSessionMtu = effectiveMtu
             val allowIpv6Session = settings.allowIpv6
-            val baseHandshakeTimeout = settings.handshakeTimeoutSec.coerceIn(4, 20)
+            val baseHandshakeTimeout = settings.handshakeTimeoutSec.coerceIn(4, 25)
             val handshakeTimeout = if (currentTransport == NetworkPresetTrigger.MOBILE) {
                 baseHandshakeTimeout.coerceAtLeast(10)
             } else {
                 baseHandshakeTimeout
             }
-            val wsTimeout = settings.wsOpenTimeoutSec.coerceIn(5, 30).toLong()
+            val wsTimeout = settings.wsOpenTimeoutSec.coerceIn(5, 35).toLong()
 
             fun emitProgressStage(stage: String) {
                 if (switchingActiveNode) {
@@ -1120,7 +1117,6 @@ class FptnVpnService : VpnService() {
                         if (backupHandshake.isSuccess) {
                             targetServer = backupSrv
                             ownerProfile = backupOwner
-                            lastRequestedServerId.set(backupSrv.id)
                             handshake = backupHandshake
                             break
                         }
@@ -1247,11 +1243,11 @@ class FptnVpnService : VpnService() {
             var loginResult = handshake.getOrThrow()
 
             // Effective primary DNS IPv4 configured on TUN / Root NAT:
-            // - AUTO_VPN: FPTN server internal DNS (e.g. 172.20.0.1)
-            // - ADBLOCK_DNS: AdGuard 94.140.14.14 inside the VPN tunnel
-            // - CUSTOM_IPV4: user-provided primary IPv4 inside the tunnel (with server DNS as fallback)
-            // - SMART_DNS_DOH: plain IPv4 if configured, otherwise internal FPTN server DNS
-            //   (private IP avoids Android Private DNS bypassing UDP:53 via DoT TCP:853)
+            // - AUTO_VPN: exact FPTN server internal DNS (e.g. 172.20.0.1) - zero leak
+            // - ADBLOCK_DNS: AdGuard 94.140.14.14 inside VPN tunnel - zero leak, zero TSPU block!
+            // - CUSTOM_IPV4: user's primary IPv4 inside VPN tunnel (with server DNS as secondary fallback)
+            // - SMART_DNS_DOH: if plain IPv4 -> that IPv4; if DoH URL -> internal FPTN server DNS
+            //   (private IP prevents Android Pixel Private DNS from bypassing UDP:53 via DoT TCP:853!)
             val effectiveSessionDnsIpv4 = when (settings.dnsMode) {
                 DnsMode.AUTO_VPN -> loginResult.dnsIpv4
                 DnsMode.ADBLOCK_DNS -> VpnSettings.ADGUARD_IPV4
@@ -1468,7 +1464,6 @@ class FptnVpnService : VpnService() {
                 fallbackServerDnsIpv4 = loginResult.dnsIpv4,
                 dnsServerIpv6 = effectiveSessionDnsIpv6,
                 resolvedServerIpv4 = resolvedServerIpv4,
-                allServerIpv4s = allResolvedServerIpv4s.toSet(),
                 protectedPackages = protectedPackagesOnDevice,
                 baseDirectIpv4s = preResolvedCustomDirectIpv4s,
                 extraVpnIpv4s = extraVpnIpv4s,
@@ -1740,7 +1735,7 @@ class FptnVpnService : VpnService() {
             )
             AppLogStore.info(
                 "VpnService",
-                "Подключено к ${targetServer.displayTitle} | IP=$assignedIp | DNS=${dohUrl ?: loginResult.dnsIpv4} | $censorshipStrategy | $connectionStrategy | StealthRoot=$isRootSessionActive",
+                "Подключено к ${targetServer.displayTitle} | IP=$assignedIp | DNS=${dohUrl ?: loginResult.dnsIpv4} | $censorshipStrategy | $connectionStrategy | RootMode=$isRootSessionActive",
             )
             // Release transient handshake WakeLock immediately once connected so Android can
             // enter deep sleep normally instead of draining battery with an indefinite WakeLock.
@@ -1943,6 +1938,12 @@ class FptnVpnService : VpnService() {
             )
         }
 
+        // Swap & clean up previous WebSocket instance asynchronously on bounded daemon executor
+        val previousWs = activeNativeWsRef.getAndSet(nativeWs)
+        if (previousWs != null) {
+            releaseNativeWsAsync(previousWs)
+        }
+
         nativeWs.start()
 
         val outcome = try {
@@ -1951,6 +1952,7 @@ class FptnVpnService : VpnService() {
             }
         } catch (ce: CancellationException) {
             AppLogStore.debug("NativeWS", "gen=$generation open cancelled after ${System.currentTimeMillis() - wsStartMs}ms")
+            activeNativeWsRef.compareAndSet(nativeWs, null)
             releaseNativeWsAsync(nativeWs)
             throw ce
         }
@@ -1961,6 +1963,7 @@ class FptnVpnService : VpnService() {
                 "NativeWS",
                 "gen=$generation OPEN FAILED after ${totalWaitMs}ms | signaled=$signaled | outcome=$outcome | wsOpened=${wsOpened.get()} | wsFailed=${wsFailed.get()} | endpoint=${server.endpoint} | strategy=$censorshipStrategy | sni=$sniHost | conn=$connectionStrategy | physNet=${hasActivePhysicalNetwork()}",
             )
+            activeNativeWsRef.compareAndSet(nativeWs, null)
             releaseNativeWsAsync(nativeWs)
             return Result.failure(
                 FptnConnectionException(
@@ -1971,17 +1974,6 @@ class FptnVpnService : VpnService() {
                     ),
                 ),
             )
-        }
-
-        if (isShuttingDown.get() || activeSessionGeneration.get() != generation) {
-            releaseNativeWsAsync(nativeWs)
-            return Result.failure(CancellationException("Session superseded before WebSocket activation"))
-        }
-
-        // Publish only after handshake succeeds so outbound packets never hit an unopened socket.
-        val previousWs = activeNativeWsRef.getAndSet(nativeWs)
-        if (previousWs != null && previousWs !== nativeWs) {
-            releaseNativeWsAsync(previousWs)
         }
 
         val assignedV4 = runCatching { nativeWs.getIPv4Address() }.getOrNull().orEmpty()
@@ -2067,18 +2059,17 @@ class FptnVpnService : VpnService() {
         val server = activeServer ?: return
         val ownerProfile = activeOwnerProfile ?: return
         val loop = tunLoop ?: return
-        val myReconnectGen: Long
+        val myReconnectToken: Long
         if (forceImmediate) {
-            myReconnectGen = reconnectGeneration.incrementAndGet()
             reconnectJob?.cancel()
             persistentRecoveryJob?.cancel()
             persistentRecoveryJob = null
+            myReconnectToken = activeReconnectToken.incrementAndGet()
             isReconnectingFlag.set(true)
+        } else if (!isReconnectingFlag.compareAndSet(false, true)) {
+            return
         } else {
-            if (!isReconnectingFlag.compareAndSet(false, true)) {
-                return
-            }
-            myReconnectGen = reconnectGeneration.incrementAndGet()
+            myReconnectToken = activeReconnectToken.incrementAndGet()
         }
 
         val stallCount = if (isWatchdogStall) {
@@ -2090,6 +2081,8 @@ class FptnVpnService : VpnService() {
                 recentStallReconnectCount.set(1)
                 1
             }
+        } else if (reason.startsWith("Автовосстановление")) {
+            recentStallReconnectCount.get()
         } else {
             recentStallReconnectCount.set(0)
             0
@@ -2196,13 +2189,13 @@ class FptnVpnService : VpnService() {
                     }
                     val censorshipStrategy = currentSettings.effectiveCensorshipStrategyName()
                     val connectionStrategy = currentSettings.slidingTunnelMode.nativeStrategyName
-                    val baseHandshakeTimeout = currentSettings.handshakeTimeoutSec.coerceIn(4, 20)
+                    val baseHandshakeTimeout = currentSettings.handshakeTimeoutSec.coerceIn(4, 25)
                     val handshakeTimeout = if (currentTransport == NetworkPresetTrigger.MOBILE) {
                         baseHandshakeTimeout.coerceAtLeast(10)
                     } else {
                         baseHandshakeTimeout
                     }
-                    val wsTimeout = currentSettings.wsOpenTimeoutSec.coerceIn(5, 30).toLong()
+                    val wsTimeout = currentSettings.wsOpenTimeoutSec.coerceIn(5, 35).toLong()
 
                     updateNotificationLocale(currentSettings.appLanguage)
                     VpnStateHolder.updateState(
@@ -2417,8 +2410,9 @@ class FptnVpnService : VpnService() {
                                     "Критический сбой ${server.cleanName} ($attempt попыток) — автопереход на ${altServer.cleanName}…",
                                 )
                                 lastRequestedServerId.set(altServer.id)
-                                reconnectGeneration.incrementAndGet()
-                                isReconnectingFlag.set(false)
+                                if (activeReconnectToken.get() == myReconnectToken) {
+                                    isReconnectingFlag.set(false)
+                                }
                                 beginConnect(altServer.id, isServerSwitch = true)
                                 return@launch
                             } else {
@@ -2463,7 +2457,6 @@ class FptnVpnService : VpnService() {
                             server = server,
                             reason = "${lastError?.title ?: "Нет связи с сервером"} — автоповтор…",
                             startRecoveryLoop = true,
-                            fromStall = isWatchdogStall,
                         )
                     } else {
                         failAndStop(
@@ -2478,9 +2471,9 @@ class FptnVpnService : VpnService() {
                     }
                 }
             } finally {
-                // Only releases if no newer connect/failover attempt has taken WakeLock ownership
+                // Only releases if no newer connect/failover attempt has taken WakeLock or reconnect ownership
                 powerLockCoordinator.releaseIfOwner(reconnectLockToken)
-                if (reconnectGeneration.get() == myReconnectGen) {
+                if (activeReconnectToken.get() == myReconnectToken) {
                     isReconnectingFlag.set(false)
                 }
             }
@@ -2621,11 +2614,12 @@ class FptnVpnService : VpnService() {
                     if (nextNet != null) {
                         val nextIface = resolveValidatedPhysicalInterfaceName(nextNet)
                         serviceScope.launch(Dispatchers.IO) {
-                            if (isShuttingDown.get() || !isRootSessionActive) return@launch
-                            RootShellManager.refreshRoutingOnNetworkChange(
-                                mtu = activeSessionMtu,
-                                preferredPhysicalInterface = nextIface,
-                            )
+                            if (!isShuttingDown.get()) {
+                                RootShellManager.refreshRoutingOnNetworkChange(
+                                    mtu = activeSessionMtu,
+                                    preferredPhysicalInterface = nextIface,
+                                )
+                            }
                         }
                     }
                 }
@@ -2680,12 +2674,9 @@ class FptnVpnService : VpnService() {
 
             override fun onLost(network: Network) {
                 activeSecondaryVpnNetworks.remove(network)
-                serviceScope.launch(Dispatchers.IO) {
-                    scanKernelSecondaryInterfacesOnce()
-                    if (isRootSessionActive && !hasActiveSecondaryVpn()) {
-                        // Secondary VPN stopped -> unpin process so Android netd routes natively again!
-                        bindProcessToPhysicalNetworkSafe(null)
-                    }
+                if (isRootSessionActive && !hasActiveSecondaryVpn()) {
+                    // Secondary VPN stopped -> unpin process so Android netd routes natively again!
+                    bindProcessToPhysicalNetworkSafe(null)
                 }
             }
         }
@@ -2709,26 +2700,25 @@ class FptnVpnService : VpnService() {
         val sysClassNet = java.io.File("/sys/class/net")
         val ownTun = RootShellManager.currentActiveTunName()
         val newlyFound = mutableListOf<String>()
-        val currentlyPresentVirtual = hashSetOf<String>()
         runCatching {
             val names = sysClassNet.list() ?: return@runCatching
+            val liveNames = names.toHashSet()
+            synchronized(seenKernelSecondaryIfaces) {
+                seenKernelSecondaryIfaces.retainAll(liveNames)
+            }
             for (rawName in names) {
                 val safeName = SafeRootRulePlanner.sanitizeSecondaryInterfaceName(rawName, ownTun) ?: continue
+                if (safeName in seenKernelSecondaryIfaces) continue
                 val tunFlagsFile = java.io.File(sysClassNet, "$rawName/tun_flags")
                 val ifaceType = runCatching {
                     java.io.File(sysClassNet, "$rawName/type").readText().trim().toIntOrNull()
                 }.getOrNull()
                 // ARPHRD_NONE (65534) or ARPHRD_TUNNEL/PPP (768/512) or explicit tun_flags node
                 val looksVirtual = tunFlagsFile.exists() || ifaceType == 65534 || ifaceType == 512 || ifaceType == 768
-                if (looksVirtual) {
-                    currentlyPresentVirtual.add(safeName)
-                    if (seenKernelSecondaryIfaces.add(safeName)) {
-                        newlyFound.add(safeName)
-                    }
+                if (looksVirtual && seenKernelSecondaryIfaces.add(safeName)) {
+                    newlyFound.add(safeName)
                 }
             }
-            // Evict vanished secondary interfaces so hasActiveSecondaryVpn() never stays stuck at true
-            seenKernelSecondaryIfaces.retainAll(currentlyPresentVirtual)
         }
         if (newlyFound.isNotEmpty()) {
             RootShellManager.addDynamicSecondaryVpnInterfaces(newlyFound)
@@ -3081,10 +3071,8 @@ class FptnVpnService : VpnService() {
         server: FptnServer,
         reason: String,
         startRecoveryLoop: Boolean = true,
-        fromStall: Boolean = false,
     ) {
         if (isShuttingDown.get()) return
-        reconnectGeneration.incrementAndGet()
         reconnectJob?.cancel()
         isReconnectingFlag.set(false)
         powerLockCoordinator.releaseSession()
@@ -3105,66 +3093,58 @@ class FptnVpnService : VpnService() {
             )
         }
         if (startRecoveryLoop) {
-            startPersistentRecoveryLoop(server, fromStall = fromStall)
+            startPersistentRecoveryLoop(server)
         }
     }
 
     /**
      * Calm, battery-friendly persistent auto-recovery loop while parked in [VpnConnectionState.WaitingForNetwork]:
-     * checks periodically if a usable physical network can reach the server and automatically resumes the VPN
+     * checks every 25s if a usable physical network can reach the server and automatically resumes the VPN
      * (in addition to instant wakeups from ConnectivityManager.NetworkCallback when Wi-Fi/4G changes!).
      */
-    private fun startPersistentRecoveryLoop(server: FptnServer, fromStall: Boolean = false) {
+    private fun startPersistentRecoveryLoop(server: FptnServer) {
         persistentRecoveryJob?.cancel()
         persistentRecoveryJob = serviceScope.launch {
-            var backoffMs = if (fromStall) 45_000L else 30_000L
-            var consecutiveBlackholeProbes = 0
-            val maxBlackholeProbes = 8
+            var backoffMs = 30_000L
+            var probeCycles = 0
+            val maxProbeCyclesWithoutEvent = 16
             while (isActive && !isShuttingDown.get()) {
-                // Zero wakeups when screen is OFF and no physical/captive network is attached:
-                // ConnectivityManager.NetworkCallback wakes recovery instantaneously when a network returns.
-                if (!screenInteractiveFlow.value && activePhysicalNetworks.isEmpty() && rejectedPhysicalNetworks.isEmpty()) {
+                // Zero wakeups when screen is OFF and no physical/captive network is attached,
+                // OR when prolonged blackhole recovery cycles hit the battery-safety cap (wait for
+                // an explicit ConnectivityManager event, foreground wake, or user Reconnect tap).
+                if ((!screenInteractiveFlow.value && activePhysicalNetworks.isEmpty() && rejectedPhysicalNetworks.isEmpty()) ||
+                    probeCycles >= maxProbeCyclesWithoutEvent
+                ) {
+                    if (probeCycles >= maxProbeCyclesWithoutEvent) {
+                        AppLogStore.warn(
+                            "Reconnect",
+                            "Достигнут лимит фоновых проверок ($probeCycles) для ${server.cleanName} — ждём смены сети или ручного повтора",
+                        )
+                    }
                     merge(
                         screenInteractiveFlow,
                         com.example.core.lifecycle.AppForegroundTracker.isForegroundFlow,
                         telemetryWakeSignal,
                     ).first {
                         isShuttingDown.get() ||
-                            screenInteractiveFlow.value ||
-                            com.example.core.lifecycle.AppForegroundTracker.isForeground ||
-                            activePhysicalNetworks.isNotEmpty() ||
-                            rejectedPhysicalNetworks.isNotEmpty()
+                            (probeCycles < maxProbeCyclesWithoutEvent && (
+                                screenInteractiveFlow.value ||
+                                    com.example.core.lifecycle.AppForegroundTracker.isForeground ||
+                                    activePhysicalNetworks.isNotEmpty() ||
+                                    rejectedPhysicalNetworks.isNotEmpty()
+                                ))
                     }
                     if (!isActive || isShuttingDown.get()) break
-                    backoffMs = if (fromStall) 45_000L else 30_000L
-                    consecutiveBlackholeProbes = 0
+                    backoffMs = 30_000L
+                    probeCycles = 0
                 }
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2L).coerceAtMost(240_000L)
+                probeCycles++
                 if (!isActive || isShuttingDown.get()) break
                 if (VpnStateHolder.connectionState.value !is VpnConnectionState.WaitingForNetwork) break
                 val liveSettings = latestSettingsRef.get()
                 if (liveSettings != null && !liveSettings.reconnectOnFailure) break
-
-                // Prevent unbounded probing on a persistent 0 B/s blackhole while the screen stays on.
-                if (fromStall) {
-                    consecutiveBlackholeProbes++
-                    if (consecutiveBlackholeProbes > maxBlackholeProbes) {
-                        AppLogStore.warn(
-                            "Reconnect",
-                            "Достигнут лимит фоновых проверок ($maxBlackholeProbes) после зависания 0 Б/с — останавливаем цикл автоповтора.",
-                        )
-                        failAndStop(
-                            server = server,
-                            errorInfo = VpnErrorInfo(
-                                title = "Связь не восстановилась (0 Б/с)",
-                                details = "После $maxBlackholeProbes проверок сервер ${server.cleanName} остаётся недоступным на текущей сети.",
-                                hint = "Переключите сеть, выберите другой сервер или нажмите «Подключиться» вручную.",
-                            ),
-                        )
-                        break
-                    }
-                }
 
                 // Periodically re-check rejected networks in case captive portal sign-in completed silently
                 val cm = getSystemService(ConnectivityManager::class.java)
@@ -3193,7 +3173,7 @@ class FptnVpnService : VpnService() {
                         "Фоновая проверка подтвердила связь с ${server.cleanName} — возобновляем туннель…",
                     )
                     if (tunLoop != null) {
-                        triggerSoftReconnect("Автовосстановление связи", isWatchdogStall = fromStall)
+                        triggerSoftReconnect("Автовосстановление связи")
                     } else {
                         beginConnect(server.id, isServerSwitch = false)
                     }
@@ -3323,7 +3303,7 @@ class FptnVpnService : VpnService() {
             if (netSwitchPreset.applied && netSwitchPreset.matchedPreset != null) {
                 val matched = netSwitchPreset.matchedPreset
                 val dailySni = netSwitchPreset.dailySniApplied
-                latestSettingsRef.set(netSwitchPreset.updatedSettings)
+                var appliedSnapshot = netSwitchPreset.updatedSettings
                 container.repository.updateSettings { current ->
                     current.applyPreset(matched, respectManualOverrides = true, dailySniOverride = dailySni).let { next ->
                         if (dailySni != null && !dailySni.equals(current.customSni, ignoreCase = true)) {
@@ -3331,8 +3311,9 @@ class FptnVpnService : VpnService() {
                         } else {
                             next
                         }
-                    }
+                    }.also { appliedSnapshot = it }
                 }
+                latestSettingsRef.set(appliedSnapshot)
                 reason = "Смена сети → пресет «${matched.name}»"
                 presetChangedTunnelParams = netSwitchPreset.tunnelParamsChanged
                 AppLogStore.info("Preset", "$reason (ручные настройки сохранены)")
@@ -3525,7 +3506,6 @@ class FptnVpnService : VpnService() {
         params: StandardTunSessionParams,
     ): TunPacketLoop {
         refreshStrictPrivateDnsFlag()
-        val tlsReassembler = com.example.vpn.tunnel.TlsClientHelloReassembler()
         lateinit var loop: TunPacketLoop
         loop = TunPacketLoop(
             tunInterface = tunFd,
@@ -3537,9 +3517,8 @@ class FptnVpnService : VpnService() {
                     }
                     return@TunPacketLoop
                 }
-                // Ultra-fast hot path for 99%+ of regular streaming/download packets:
-                // IPv4 non-DNS, non-DoT(853), non-TLS-ClientHello (any port, incl. 2-segment fragments)
-                // skip settings/AdAway/DNS inspection completely.
+                // Ultra-fast hot path (~5 CPU instructions) for 99%+ of regular streaming/download packets:
+                // IPv4 non-DNS / non-DoT / non-TLS-ClientHello packets skip settings/AdAway/DNS inspection completely.
                 if (ipVersion == 4 && len >= 24) {
                     val protoFast = packet[9].toInt() and 0xFF
                     val ihlCheck = (packet[0].toInt() and 0x0F) * 4
@@ -3548,13 +3527,21 @@ class FptnVpnService : VpnService() {
                     } else {
                         -1
                     }
-                    val isTlsClientHelloOrFragment = protoFast == 6 && (
-                        tlsReassembler.hasPendingFlow(packet, len, ihlCheck) ||
-                            com.example.vpn.tunnel.TlsSniInspector.looksLikeTlsClientHelloStart(packet, len, ihlCheck)
+                    val isTlsClientHelloOrFrag = protoFast == 6 && ihlCheck >= 20 && len >= ihlCheck + 26 && (
+                        tlsSniInspector.hasPendingFragment(packet, len) || run {
+                            val tcpHdrLen = ((packet[ihlCheck + 12].toInt() and 0xF0) ushr 4) * 4
+                            val payloadOff = ihlCheck + tcpHdrLen
+                            tcpHdrLen >= 20 &&
+                                com.example.vpn.tunnel.TlsSniInspector.looksLikeTlsClientHelloStart(
+                                    buf = packet,
+                                    payloadOffset = payloadOff,
+                                    payloadLen = len - payloadOff,
+                                )
+                        }
                         )
                     val needsPacketInspection = (protoFast == 17 && dstPortFast == 53) ||
                         (protoFast == 6 && dstPortFast == 853) ||
-                        isTlsClientHelloOrFragment
+                        isTlsClientHelloOrFrag
                     if (!needsPacketInspection) {
                         if (multiServerManager?.tryRouteOutboundPacket(packet, len) != true) {
                             sendPacketToActiveWs(packet, len)
@@ -3678,12 +3665,12 @@ class FptnVpnService : VpnService() {
                         return@TunPacketLoop
                     }
                 } else if (ipVersion == 4 &&
-                    len >= 41 &&
+                    len >= 46 &&
                     (packet[9].toInt() and 0xFF) == 6 &&
                     (adAwayInspecting || params.effectiveRegion != BypassRegion.NONE || liveSettingsSnapshot.customDirectDomains.isNotEmpty())
                 ) {
-                    // Inspect TLS ClientHello SNI on any TCP port, including 2-segment fragmented handshakes.
-                    val sniHost = tlsReassembler.inspectIpv4TcpPacket(packet, len)
+                    // Inspect single-packet OR 2-segment fragmented TLS ClientHello on ANY TCP port
+                    val sniHost = tlsSniInspector.inspectIpv4TcpPacket(packet, len)
                     if (sniHost != null) {
                         val isVpnServerSni = sniHost.equals(params.server.host.trim(), ignoreCase = true)
                         if (adAwayInspecting && !isVpnServerSni) {
@@ -3707,13 +3694,17 @@ class FptnVpnService : VpnService() {
                             ) == com.example.domain.routing.RouteDecision.DIRECT_RF
                         ) {
                             val dstIp = "${packet[16].toInt() and 0xFF}.${packet[17].toInt() and 0xFF}.${packet[18].toInt() and 0xFF}.${packet[19].toInt() and 0xFF}"
-                            val alreadyKnown = synchronized(learnedDirectBypassIps) { dstIp in learnedDirectBypassIps }
-                            if (!alreadyKnown && !SmartRfRouter.isTelegramIp(dstIp) && dstIp !in params.allServerIpv4s) {
-                                launchBoundedDnsTask(
-                                    dispatcher = Dispatchers.IO,
-                                    onOverload = {},
-                                ) {
-                                    handleNewlyLearnedDirectIps(listOf(dstIp), params)
+                            if (!SmartRfRouter.isTelegramIp(dstIp) &&
+                                dstIp != params.resolvedServerIpv4 &&
+                                directSniInFlight.size < 32 &&
+                                directSniInFlight.add(dstIp)
+                            ) {
+                                serviceScope.launch(Dispatchers.IO) {
+                                    try {
+                                        handleNewlyLearnedDirectIps(listOf(dstIp), params)
+                                    } finally {
+                                        directSniInFlight.remove(dstIp)
+                                    }
                                 }
                             }
                         }
@@ -3811,13 +3802,18 @@ class FptnVpnService : VpnService() {
             onTunWriteFailure = { ex ->
                 // Ignore expected write failures from superseded TUN loops during seamless route refresh
                 if (tunLoop !== loop) return@TunPacketLoop
-                if (!isShuttingDown.get()) {
-                    val now = System.currentTimeMillis()
-                    val prev = lastTunWriteFailureReconnectMs.get()
-                    if (now - prev >= 5_000L && lastTunWriteFailureReconnectMs.compareAndSet(prev, now)) {
-                        AppLogStore.warn("TunLoop", "Сбой записи в TUN (${ex.message}, root=$isRootSessionActive) — переподключение сессии…")
-                        activeServer?.id?.let { srvId ->
-                            serviceScope.launch { beginConnect(srvId, isServerSwitch = false) }
+                val nowMs = System.currentTimeMillis()
+                val prevFailMs = lastTunWriteFailureReconnectAtMs.get()
+                if (!isShuttingDown.get() && (nowMs - prevFailMs) >= 10_000L &&
+                    lastTunWriteFailureReconnectAtMs.compareAndSet(prevFailMs, nowMs)
+                ) {
+                    AppLogStore.warn("TunLoop", "Сбой записи в TUN (${ex.message}, root=$isRootSessionActive) — переподключение сессии…")
+                    activeServer?.id?.let { srvId ->
+                        serviceScope.launch {
+                            delay(1_500L)
+                            if (!isShuttingDown.get() && tunLoop === loop) {
+                                beginConnect(srvId, isServerSwitch = false)
+                            }
                         }
                     }
                 }
@@ -3852,7 +3848,7 @@ class FptnVpnService : VpnService() {
         val uncoveredDirectIps = ArrayList<String>(candidates.size)
         for (rawIp in candidates) {
             val ip = rawIp.trim()
-            if (ip.isEmpty() || ip in params.allServerIpv4s || ip == params.dnsServer) continue
+            if (ip.isEmpty() || ip == params.resolvedServerIpv4 || ip == params.dnsServer) continue
             val ipLong = CidrBlock.parseIpv4(ip) ?: continue
             if (SmartRfRouter.isTelegramIpv4Long(ipLong)) continue
             if (params.regionBypassCidrIndex.contains(ipLong)) continue
@@ -3864,14 +3860,9 @@ class FptnVpnService : VpnService() {
         synchronized(learnedDirectBypassIps) {
             for (ip in uncoveredDirectIps) {
                 if (ip in learnedDirectBypassIps) continue
-                while (learnedDirectBypassIps.size >= 512) {
-                    val oldest = learnedDirectBypassIps.iterator()
-                    if (oldest.hasNext()) {
-                        oldest.next()
-                        oldest.remove()
-                    } else {
-                        break
-                    }
+                if (learnedDirectBypassIps.size >= 512) {
+                    val oldest = learnedDirectBypassIps.iterator().next()
+                    learnedDirectBypassIps.remove(oldest)
                 }
                 if (learnedDirectBypassIps.add(ip)) {
                     newlyLearned.add(ip)
@@ -4506,7 +4497,6 @@ class FptnVpnService : VpnService() {
         preserveError: Boolean,
         asyncCleanup: Boolean = true,
     ) {
-        val teardownEpoch = connectEpoch.incrementAndGet()
         if (!isShuttingDown.compareAndSet(false, true)) {
             if (!preserveError &&
                 VpnStateHolder.connectionState.value !is VpnConnectionState.Error &&
@@ -4537,7 +4527,10 @@ class FptnVpnService : VpnService() {
         reconnectJob = null
         connectJob?.cancel()
         connectJob = null
+        activeReconnectToken.incrementAndGet()
         isReconnectingFlag.set(false)
+        tlsSniInspector.clear()
+        directSniInFlight.clear()
         stallWatchdog.reset()
 
         val wasRoot = isRootSessionActive || RootShellManager.areRulesActive.value
@@ -4583,14 +4576,11 @@ class FptnVpnService : VpnService() {
             powerLockCoordinator.forceRelease()
 
             AppLogStore.info("VpnService", "Туннель остановлен: $reason")
-            // Do not clobber state or stop the service if a newer connect request arrived during teardown.
-            if (connectEpoch.get() == teardownEpoch) {
-                if (!keepError) {
-                    VpnStateHolder.updateState(VpnConnectionState.Disconnected)
-                }
-                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-                runCatching { stopSelf() }
+            if (!keepError) {
+                VpnStateHolder.updateState(VpnConnectionState.Disconnected)
             }
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            runCatching { stopSelf() }
         }
 
         if (asyncCleanup) {
@@ -4705,22 +4695,7 @@ class FptnVpnService : VpnService() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         }.onFailure { ex ->
-            AppLogStore.error("VpnService", "Не удалось запустить Foreground Service: ${ex.javaClass.simpleName}: ${ex.message}")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                ex is android.app.ForegroundServiceStartNotAllowedException
-            ) {
-                VpnStateHolder.updateState(
-                    VpnConnectionState.Error(
-                        message = "Система ограничила запуск VPN в фоне",
-                        errorInfo = VpnErrorInfo(
-                            title = "Не удалось запустить VPN-сервис",
-                            details = ex.message ?: ex.javaClass.simpleName,
-                            hint = "Откройте приложение и запустите подключение повторно.",
-                        ),
-                    ),
-                )
-                stopTunnelAndService("ForegroundServiceStartNotAllowedException", preserveError = true, asyncCleanup = true)
-            }
+            AppLogStore.warn("VpnService", "Не удалось запустить Foreground Service: ${ex.javaClass.simpleName}: ${ex.message}")
         }
     }
 

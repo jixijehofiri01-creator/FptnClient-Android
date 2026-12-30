@@ -8,26 +8,13 @@ import android.os.Build
 import android.os.PersistableBundle
 
 /**
- * Type-safe clipboard utility eliminating duplicated unsafe `as ClipboardManager` casts across screens
- * and marking sensitive payloads with [ClipDescription.EXTRA_IS_SENSITIVE] on Android 13+.
+ * Type-safe clipboard utility eliminating duplicated unsafe `as ClipboardManager` casts across screens.
  */
 object ClipboardHelper {
 
-    private fun isLikelySensitiveLabel(label: String): Boolean {
-        val lower = label.lowercase()
-        return lower.contains("token") ||
-            lower.contains("backup") ||
-            lower.contains("password") ||
-            lower.contains("secret") ||
-            lower.contains("key")
-    }
-
     /**
      * Copies [text] to the system clipboard under [label].
-     *
-     * When [sensitive] is true (or [label] indicates credentials/tokens/backups), marks the clip
-     * with [ClipDescription.EXTRA_IS_SENSITIVE] on Android 13+ so the system clipboard overlay
-     * masks the preview.
+     * When [isSensitive] is true, marks the clip as sensitive so Android 13+ hides it from clipboard previews.
      *
      * @return `true` if the clipboard service accepted the clip, `false` otherwise.
      */
@@ -35,15 +22,20 @@ object ClipboardHelper {
         context: Context,
         label: String,
         text: String,
-        sensitive: Boolean = isLikelySensitiveLabel(label),
+        isSensitive: Boolean = false,
     ): Boolean {
         val manager = context.getSystemService(ClipboardManager::class.java) ?: return false
         return runCatching {
             val clip = ClipData.newPlainText(label, text)
-            if (sensitive && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                clip.description.extras = PersistableBundle().apply {
-                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            if (isSensitive) {
+                val extras = PersistableBundle().apply {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    } else {
+                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                    }
                 }
+                clip.description.extras = extras
             }
             manager.setPrimaryClip(clip)
             true

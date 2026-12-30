@@ -24,8 +24,23 @@ import com.example.domain.model.TokenProfile
 import com.example.domain.model.VpnSettings
 import com.example.domain.model.WeatherEffectMode
 import com.example.domain.vpn.WatchdogSensitivity
+import okio.ByteString.Companion.decodeBase64
+import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.SecureRandom
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+class EncryptedBackupRequiresPassphraseException :
+    IllegalStateException("Резервная копия зашифрована. Введите пароль для расшифровки.")
+
+class WrongBackupPassphraseException :
+    IllegalArgumentException("Неверный пароль или повреждённый зашифрованный файл резервной копии.")
 
 data class BackupPayload(
     val profiles: List<BackupProfileEntry>,
@@ -34,8 +49,7 @@ data class BackupPayload(
 )
 
 enum class BackupFormat(val title: String) {
-    ENCRYPTED_FULL("Зашифрованная копия (AES-256)"),
-    FULL_CLIENT("Полная резервная копия (v18)"),
+    FULL_CLIENT("Полная резервная копия (v17)"),
     OFFICIAL_COMPATIBLE("Совместимый формат FPTN"),
     RAW_TOKENS("Токены fptn:/fptnb:"),
 }
@@ -48,94 +62,52 @@ data class BackupProfileEntry(
 
 object BackupCodec {
 
-    private const val BACKUP_SCHEMA_VERSION = 18
-    private const val ENCRYPTED_FORMAT = "fptn_client_encrypted"
-    private const val PBKDF2_ITERATIONS = 120_000
-    private const val AES_KEY_BITS = 256
+    private const val BACKUP_SCHEMA_VERSION = 17
+    private const val ENCRYPTED_FORMAT_V1 = "fptn_client_encrypted_v1"
+    private const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
+    private const val KDF_ITERATIONS = 120_000
     private const val SALT_BYTES = 16
-    private const val GCM_IV_BYTES = 12
+    private const val IV_BYTES = 12
     private const val GCM_TAG_BITS = 128
+    private const val MAX_BACKUP_TEXT_BYTES = 5 * 1024 * 1024
 
-    /**
-     * Checks whether [rawText] is a password-encrypted FPTN client backup envelope.
-     */
+    private val secureRandom = SecureRandom()
+
     fun isEncryptedBackup(rawText: String): Boolean {
         val trimmed = rawText.trim()
-        if (!trimmed.startsWith("{")) return false
+        if (!trimmed.startsWith("{") || trimmed.length > MAX_BACKUP_TEXT_BYTES) return false
         return runCatching {
-            JSONObject(trimmed).optString("format") == ENCRYPTED_FORMAT
+            val root = JSONObject(trimmed)
+            root.optString("format") == ENCRYPTED_FORMAT_V1
         }.getOrDefault(false)
     }
 
     /**
-     * Encrypts a full backup (including VPN access tokens and hotspot password) using
-     * PBKDF2-HMAC-SHA256 (120,000 iterations) + AES-256-GCM with random salt and IV.
-     */
-    fun encodeEncrypted(
-        profiles: List<TokenProfile>,
-        settings: VpnSettings,
-        passphrase: String,
-    ): String {
-        val pass = passphrase.trim()
-        require(pass.length >= 4) { "Пароль шифрования должен содержать минимум 4 символа." }
-
-        val plaintextJson = encode(
-            profiles = profiles,
-            settings = settings,
-            includeSensitiveSecrets = true,
-        )
-        val rng = java.security.SecureRandom()
-        val salt = ByteArray(SALT_BYTES).also { rng.nextBytes(it) }
-        val iv = ByteArray(GCM_IV_BYTES).also { rng.nextBytes(it) }
-        val keyBytes = deriveAesKey(pass, salt, PBKDF2_ITERATIONS)
-        val ciphertext = try {
-            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-            val keySpec = javax.crypto.spec.SecretKeySpec(keyBytes, "AES")
-            cipher.init(
-                javax.crypto.Cipher.ENCRYPT_MODE,
-                keySpec,
-                javax.crypto.spec.GCMParameterSpec(GCM_TAG_BITS, iv),
-            )
-            cipher.doFinal(plaintextJson.toByteArray(Charsets.UTF_8))
-        } finally {
-            keyBytes.fill(0)
-        }
-
-        val envelope = JSONObject().apply {
-            put("format", ENCRYPTED_FORMAT)
-            put("schema_version", BACKUP_SCHEMA_VERSION)
-            put("exported_at", System.currentTimeMillis())
-            put("kdf", "PBKDF2WithHmacSHA256")
-            put("iterations", PBKDF2_ITERATIONS)
-            put("cipher", "AES-256-GCM")
-            put("salt_b64", encodeBase64(salt))
-            put("iv_b64", encodeBase64(iv))
-            put("ciphertext_b64", encodeBase64(ciphertext))
-        }
-        return envelope.toString(2)
-    }
-
-    /**
-     * Full client backup (schema v18): exports VpnSettings.
+     * Full client backup (schema v17): exports VpnSettings and, when protected by a [passphrase],
+     * wraps the entire payload (including VPN tokens and Hotspot Wi-Fi password) in AES-256-GCM
+     * authenticated encryption derived via PBKDF2-HMAC-SHA256.
      *
-     * Security default: [includeSensitiveSecrets] is `false`, so unencrypted JSON NEVER writes
-     * plaintext `raw_token` values or `hotspot_custom_password`. Use [encodeEncrypted] with a
-     * user passphrase to back up tokens and hotspot passwords safely.
+     * Without a passphrase (unless [includeSecretsInPlaintext] is explicitly true), sensitive
+     * credentials (`raw_token`, `hotspot_custom_password`) are stripped so plaintext backups
+     * never leak secrets.
      */
     fun encode(
         profiles: List<TokenProfile>,
         settings: VpnSettings,
-        includeSensitiveSecrets: Boolean = false,
+        passphrase: String? = null,
+        includeSecretsInPlaintext: Boolean = false,
     ): String {
+        val cleanPassphrase = passphrase?.trim().orEmpty()
+        val includeSecrets = cleanPassphrase.isNotEmpty() || includeSecretsInPlaintext
         val root = JSONObject().apply {
             put("format", "fptn_client_full")
             put("schema_version", BACKUP_SCHEMA_VERSION)
             put("exported_at", System.currentTimeMillis())
-            put("secrets_redacted", !includeSensitiveSecrets)
+            put("secrets_stripped", !includeSecrets)
             put(
                 "profiles",
                 JSONArray().apply {
-                    if (includeSensitiveSecrets) {
+                    if (includeSecrets) {
                         profiles.forEach { profile ->
                             put(
                                 JSONObject().apply {
@@ -270,9 +242,7 @@ object BackupCodec {
                     put("hotspot_auto_share_with_vpn", settings.hotspotAutoShareWithVpn)
                     put("hotspot_use_system_config", settings.hotspotUseSystemConfig)
                     put("hotspot_custom_ssid", settings.hotspotCustomSsid)
-                    if (includeSensitiveSecrets) {
-                        put("hotspot_custom_password", settings.hotspotCustomPassword)
-                    }
+                    put("hotspot_custom_password", if (includeSecrets) settings.hotspotCustomPassword else "")
                     put("hotspot_band", settings.hotspotBand.name)
                     put("hotspot_security", settings.hotspotSecurity.name)
                     put("hotspot_manual_interfaces", JSONArray(settings.hotspotManualInterfaces.toList()))
@@ -284,7 +254,12 @@ object BackupCodec {
                 },
             )
         }
-        return root.toString(2)
+        val plainJson = root.toString(2)
+        return if (cleanPassphrase.isNotEmpty()) {
+            encryptEnvelope(plainJson, cleanPassphrase)
+        } else {
+            plainJson
+        }
     }
 
     /**
@@ -323,16 +298,19 @@ object BackupCodec {
 
     /**
      * Universal auto-detecting decoder:
-     * 0. Password-encrypted AES-256-GCM full backup (`fptn_client_encrypted`).
-     * 1. Full client backup JSON (v1..v18).
+     * 0. Encrypted AES-256-GCM envelope (`fptn_client_encrypted_v1`).
+     * 1. Full client backup JSON (v1..v17).
      * 2. Official-compatible JSON (`tokens` array + `sni_host` / `censorship_strategy`).
      * 3. Plain text containing one or more `fptn:` / `fptnb:` tokens.
      */
     fun decode(
         rawText: String,
-        baseSettings: VpnSettings = VpnSettings(),
         passphrase: String? = null,
+        baseSettings: VpnSettings = VpnSettings(),
     ): Result<BackupPayload> = runCatching {
+        require(rawText.length <= MAX_BACKUP_TEXT_BYTES) {
+            "Файл резервной копии слишком большой (максимум 5 МБ)."
+        }
         val trimmed = rawText.trim()
         require(trimmed.isNotEmpty()) { "Файл или текст резервной копии пуст." }
 
@@ -356,40 +334,16 @@ object BackupCodec {
             )
         }
 
-        val root = JSONObject(trimmed)
-
-        // Case 0: Password-encrypted AES-256-GCM envelope
-        if (root.optString("format") == ENCRYPTED_FORMAT) {
-            val pass = passphrase?.trim().orEmpty()
-            require(pass.isNotEmpty()) {
-                "Эта резервная копия зашифрована — введите пароль для расшифровки."
+        val parsedRoot = JSONObject(trimmed)
+        val root = if (parsedRoot.optString("format") == ENCRYPTED_FORMAT_V1) {
+            val cleanPass = passphrase?.trim().orEmpty()
+            if (cleanPass.isEmpty()) {
+                throw EncryptedBackupRequiresPassphraseException()
             }
-            val iterations = root.optInt("iterations", PBKDF2_ITERATIONS).coerceIn(10_000, 600_000)
-            val salt = decodeBase64(root.getString("salt_b64"))
-            val iv = decodeBase64(root.getString("iv_b64"))
-            val ciphertext = decodeBase64(root.getString("ciphertext_b64"))
-            require(salt.size >= 8 && iv.size == GCM_IV_BYTES && ciphertext.size > 16) {
-                "Повреждённый формат зашифрованной резервной копии."
-            }
-            val keyBytes = deriveAesKey(pass, salt, iterations)
-            val decryptedText = try {
-                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-                val keySpec = javax.crypto.spec.SecretKeySpec(keyBytes, "AES")
-                cipher.init(
-                    javax.crypto.Cipher.DECRYPT_MODE,
-                    keySpec,
-                    javax.crypto.spec.GCMParameterSpec(GCM_TAG_BITS, iv),
-                )
-                String(cipher.doFinal(ciphertext), Charsets.UTF_8)
-            } catch (_: javax.crypto.AEADBadTagException) {
-                throw IllegalArgumentException("Неверный пароль или повреждённая резервная копия.")
-            } catch (_: java.security.GeneralSecurityException) {
-                throw IllegalArgumentException("Не удалось расшифровать резервную копию — проверьте пароль.")
-            } finally {
-                keyBytes.fill(0)
-            }
-            val innerPayload = decode(decryptedText, baseSettings = baseSettings, passphrase = null).getOrThrow()
-            return@runCatching innerPayload.copy(detectedFormat = BackupFormat.ENCRYPTED_FULL)
+            val decrypted = decryptEnvelope(parsedRoot, cleanPass)
+            JSONObject(decrypted)
+        } else {
+            parsedRoot
         }
 
         // Case 2: Official-compatible JSON format
@@ -594,7 +548,7 @@ object BackupCodec {
             flagMatrixSpeed = s.optDouble("flag_matrix_speed", 0.38).toFloat().coerceIn(0.15f, 2.20f),
             flagMatrixZoom = s.optDouble("flag_matrix_zoom", 0.62).toFloat().coerceIn(0.40f, 1.45f),
             flagMatrixHighlightServers = s.optBoolean("flag_matrix_highlight_servers", true),
-            flagBackdropScale = s.optDouble("flag_backdrop_scale", 0.68).toFloat().coerceIn(0.40f, 1.65f),
+            flagBackdropScale = s.optDouble("flag_backdrop_scale", 1.15).toFloat().coerceIn(0.40f, 1.65f),
             flagBackdropDim = s.optDouble("flag_backdrop_dim", 0.42).toFloat().coerceIn(0.10f, 0.78f),
             flagShowCoatOfArms = s.optBoolean("flag_show_coat_of_arms", true),
             flagPhysicsIntensity = s.optDouble("flag_physics_intensity", 0.72).toFloat().coerceIn(0.0f, 1.6f),
@@ -657,8 +611,8 @@ object BackupCodec {
             glassBorderHighlight = s.optDouble("glass_border_highlight", 0.34).toFloat().coerceIn(0.0f, 1.0f),
             glassRefractionShader = s.optBoolean("glass_refraction_shader", false),
             glowBarMode = GlowBarMode.fromStoredName(s.optString("glow_bar_mode").ifBlank { null }),
-            glowBarIntensity = s.optDouble("glow_bar_intensity", 0.26).toFloat().coerceIn(0.10f, 1.30f),
-            glowBarReactToVpn = s.optBoolean("glow_bar_react_to_vpn", true),
+            glowBarIntensity = s.optDouble("glow_bar_intensity", 0.40).toFloat().coerceIn(0.20f, 1.30f),
+            glowBarReactToVpn = s.optBoolean("glow_bar_react_to_vpn", false),
             glowBarRootSystemHook = s.optBoolean("glow_bar_root_system_hook", false),
             hotspotBypassCarrierTtl = s.optBoolean("hotspot_bypass_carrier_ttl", true),
             hotspotTtlValue = s.optInt("hotspot_ttl_value", 64).coerceIn(32, 255),
@@ -666,8 +620,7 @@ object BackupCodec {
             hotspotAutoShareWithVpn = s.optBoolean("hotspot_auto_share_with_vpn", false),
             hotspotUseSystemConfig = s.optBoolean("hotspot_use_system_config", true),
             hotspotCustomSsid = s.optString("hotspot_custom_ssid", ""),
-            hotspotCustomPassword = s.optString("hotspot_custom_password", "")
-                .ifEmpty { baseSettings.hotspotCustomPassword },
+            hotspotCustomPassword = s.optString("hotspot_custom_password", ""),
             hotspotBand = HotspotBand.entries.firstOrNull { it.name == s.optString("hotspot_band") } ?: HotspotBand.AUTO,
             hotspotSecurity = HotspotSecurity.entries.firstOrNull { it.name == s.optString("hotspot_security") } ?: HotspotSecurity.WPA2,
             hotspotManualInterfaces = jsonArrayToStringSet(s.optJSONArray("hotspot_manual_interfaces")),
@@ -703,79 +656,60 @@ object BackupCodec {
         }
     }
 
-    private fun extractRawTokensFromText(text: String): List<String> {
-        val regex = Regex("""fptnb?:(?://)?[A-Za-z0-9+/=_\-]+""", RegexOption.IGNORE_CASE)
-        return regex.findAll(text).map { it.value.trim() }.distinct().toList()
+    private fun encryptEnvelope(plaintextJson: String, passphrase: String): String {
+        val salt = ByteArray(SALT_BYTES).also { secureRandom.nextBytes(it) }
+        val iv = ByteArray(IV_BYTES).also { secureRandom.nextBytes(it) }
+        val key = deriveAesKey(passphrase, salt, KDF_ITERATIONS)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        val ciphertext = cipher.doFinal(plaintextJson.toByteArray(Charsets.UTF_8))
+        return JSONObject().apply {
+            put("format", ENCRYPTED_FORMAT_V1)
+            put("kdf", KDF_ALGORITHM)
+            put("iterations", KDF_ITERATIONS)
+            put("salt", salt.toByteString().base64())
+            put("iv", iv.toByteString().base64())
+            put("ciphertext", ciphertext.toByteString().base64())
+        }.toString(2)
     }
 
-    private fun deriveAesKey(passphrase: String, salt: ByteArray, iterations: Int): ByteArray {
-        val chars = passphrase.toCharArray()
+    private fun decryptEnvelope(envelope: JSONObject, passphrase: String): String {
+        val iterations = envelope.optInt("iterations", KDF_ITERATIONS).coerceIn(10_000, 600_000)
+        val salt = envelope.optString("salt", "").decodeBase64()?.toByteArray()
+            ?: throw WrongBackupPassphraseException()
+        val iv = envelope.optString("iv", "").decodeBase64()?.toByteArray()
+            ?: throw WrongBackupPassphraseException()
+        val ciphertext = envelope.optString("ciphertext", "").decodeBase64()?.toByteArray()
+            ?: throw WrongBackupPassphraseException()
+        if (salt.size < 8 || iv.size != IV_BYTES || ciphertext.size < 16) {
+            throw WrongBackupPassphraseException()
+        }
+        val key = deriveAesKey(passphrase, salt, iterations)
         return try {
-            val spec = javax.crypto.spec.PBEKeySpec(chars, salt, iterations, AES_KEY_BITS)
-            try {
-                javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-                    .generateSecret(spec)
-                    .encoded
-            } finally {
-                spec.clearPassword()
-            }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+        } catch (_: AEADBadTagException) {
+            throw WrongBackupPassphraseException()
+        } catch (_: Exception) {
+            throw WrongBackupPassphraseException()
+        }
+    }
+
+    private fun deriveAesKey(passphrase: String, salt: ByteArray, iterations: Int): SecretKeySpec {
+        val chars = passphrase.toCharArray()
+        val spec = PBEKeySpec(chars, salt, iterations, 256)
+        return try {
+            val factory = SecretKeyFactory.getInstance(KDF_ALGORITHM)
+            SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
         } finally {
+            spec.clearPassword()
             chars.fill('\u0000')
         }
     }
 
-    private const val B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-
-    private fun encodeBase64(data: ByteArray): String {
-        val sb = StringBuilder(((data.size + 2) / 3) * 4)
-        var i = 0
-        while (i < data.size) {
-            val b0 = data[i].toInt() and 0xFF
-            val hasB1 = i + 1 < data.size
-            val hasB2 = i + 2 < data.size
-            val b1 = if (hasB1) data[i + 1].toInt() and 0xFF else 0
-            val b2 = if (hasB2) data[i + 2].toInt() and 0xFF else 0
-            val triple = (b0 shl 16) or (b1 shl 8) or b2
-            sb.append(B64_ALPHABET[(triple ushr 18) and 0x3F])
-            sb.append(B64_ALPHABET[(triple ushr 12) and 0x3F])
-            sb.append(if (hasB1) B64_ALPHABET[(triple ushr 6) and 0x3F] else '=')
-            sb.append(if (hasB2) B64_ALPHABET[triple and 0x3F] else '=')
-            i += 3
-        }
-        return sb.toString()
-    }
-
-    private fun decodeBase64(encoded: String): ByteArray {
-        val clean = encoded.filterNot { it.isWhitespace() }
-        require(clean.isNotEmpty() && clean.length % 4 == 0) { "Некорректная Base64 строка." }
-        val out = java.io.ByteArrayOutputStream((clean.length / 4) * 3)
-        var i = 0
-        while (i < clean.length) {
-            val c0 = b64Val(clean[i])
-            val c1 = b64Val(clean[i + 1])
-            val c2 = if (clean[i + 2] == '=') -1 else b64Val(clean[i + 2])
-            val c3 = if (clean[i + 3] == '=') -1 else b64Val(clean[i + 3])
-            require(c0 >= 0 && c1 >= 0 && (c2 >= 0 || clean[i + 2] == '=') && (c3 >= 0 || clean[i + 3] == '=')) {
-                "Некорректный символ Base64."
-            }
-            out.write((c0 shl 2) or (c1 ushr 4))
-            if (c2 >= 0) {
-                out.write(((c1 and 0x0F) shl 4) or (c2 ushr 2))
-                if (c3 >= 0) {
-                    out.write(((c2 and 0x03) shl 6) or c3)
-                }
-            }
-            i += 4
-        }
-        return out.toByteArray()
-    }
-
-    private fun b64Val(ch: Char): Int = when (ch) {
-        in 'A'..'Z' -> ch - 'A'
-        in 'a'..'z' -> ch - 'a' + 26
-        in '0'..'9' -> ch - '0' + 52
-        '+' -> 62
-        '/' -> 63
-        else -> -1
+    private fun extractRawTokensFromText(text: String): List<String> {
+        val regex = Regex("""fptnb?:(?://)?[A-Za-z0-9+/=_\-]+""", RegexOption.IGNORE_CASE)
+        return regex.findAll(text).map { it.value.trim() }.distinct().toList()
     }
 }

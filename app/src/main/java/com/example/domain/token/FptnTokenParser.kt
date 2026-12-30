@@ -43,7 +43,7 @@ object FptnTokenParser {
 
     fun parse(rawInput: String): TokenParseResult {
         if (rawInput.length > MAX_RAW_INPUT_CHARS) {
-            return TokenParseResult.Failure("Токен превышает допустимый размер (${MAX_RAW_INPUT_CHARS / 1024} КБ).")
+            return TokenParseResult.Failure("Токен слишком большой (максимум 512 КБ).")
         }
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {

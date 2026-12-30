@@ -178,7 +178,9 @@ fun PullToConnectTrack(
     val trackLayout = remember { FloatArray(3) }
     var lastMaxDragPx by remember { mutableFloatStateOf(1f) }
     var isUserDragging by remember { mutableStateOf(false) }
+    var liveDragOffsetPx by remember { mutableFloatStateOf(0f) }
     val lastToggleAtMs = remember { longArrayOf(-1_000L) }
+    fun currentOffsetPx(): Float = if (isUserDragging) liveDragOffsetPx else dragOffsetPx.value
 
     fun thumbCenterRootPx(offsetPx: Float): Offset = Offset(
         x = trackLayout[0] + thumbHalfWithPadPx + offsetPx,
@@ -364,18 +366,15 @@ fun PullToConnectTrack(
             }
         }
 
-        var liveDragOffsetPx by remember { mutableFloatStateOf(0f) }
-        fun displayedDragPx(): Float = if (isUserDragging) liveDragOffsetPx else dragOffsetPx.value
-
         // Discrete threshold states so dragging/springing NEVER recomposes the whole track at 120fps!
         val isPastMidpoint by remember(maxDragPx) {
-            derivedStateOf { (displayedDragPx() / maxDragPx) > 0.5f }
+            derivedStateOf { (currentOffsetPx() / maxDragPx) > 0.5f }
         }
         val showReleaseToConnect by remember(maxDragPx, isConnected, isConnecting) {
-            derivedStateOf { isUserDragging && !isConnected && !isConnecting && (displayedDragPx() / maxDragPx) > 0.62f }
+            derivedStateOf { isUserDragging && !isConnected && !isConnecting && (currentOffsetPx() / maxDragPx) > 0.62f }
         }
         val showReleaseToDisconnect by remember(maxDragPx, isConnected) {
-            derivedStateOf { isUserDragging && isConnected && (displayedDragPx() / maxDragPx) < 0.40f }
+            derivedStateOf { isUserDragging && isConnected && (currentOffsetPx() / maxDragPx) < 0.40f }
         }
 
         // Report current resting wave anchor whenever connection state updates
@@ -391,7 +390,7 @@ fun PullToConnectTrack(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val progress = (displayedDragPx() / maxDragPx).coerceIn(0f, 1f)
+                    val progress = (currentOffsetPx() / maxDragPx).coerceIn(0f, 1f)
                     val fillW = size.width * (0.16f + progress * 0.84f).coerceIn(0f, 1f)
                     val r = size.height * 0.5f
                     drawRoundRect(
@@ -455,7 +454,7 @@ fun PullToConnectTrack(
         Box(
             modifier = Modifier
                 .padding(paddingDp)
-                .offset { IntOffset(displayedDragPx().roundToInt(), 0) }
+                .offset { IntOffset(currentOffsetPx().roundToInt(), 0) }
                 .size(thumbSizeDp)
                 .graphicsLayer {
                     val s = puckBreathingScaleState?.value ?: 1f
@@ -532,10 +531,7 @@ fun PullToConnectTrack(
                             }
                         }
 
-                        val finalDragPx = if (horizontalLocked) liveDragOffsetPx else dragOffsetPx.value
-                        if (horizontalLocked) {
-                            scope.launch { dragOffsetPx.snapTo(finalDragPx) }
-                        }
+                        val endOffsetPx = if (isUserDragging) liveDragOffsetPx else dragOffsetPx.value
                         isUserDragging = false
                         hapticEngine.resetPullTension()
 
@@ -543,7 +539,7 @@ fun PullToConnectTrack(
                             // Restore resting position if cancelled mid-drag
                             val restTarget = if (isConnected || isConnecting) maxDragPx else 0f
                             scope.launch {
-                                dragOffsetPx.snapTo(finalDragPx)
+                                dragOffsetPx.snapTo(endOffsetPx)
                                 dragOffsetPx.animateTo(
                                     targetValue = restTarget,
                                     animationSpec = spring(
@@ -563,7 +559,7 @@ fun PullToConnectTrack(
                             return@awaitEachGesture
                         }
 
-                        val frac = finalDragPx / maxDragPx
+                        val frac = endOffsetPx / maxDragPx
                         if (!isConnected) {
                             if (frac >= 0.48f || vx > 480f) {
                                 hapticEngine.onPullHoldLatch()
@@ -571,6 +567,7 @@ fun PullToConnectTrack(
                                 onOriginUpdated(finalRightCenter)
                                 lastToggleAtMs[0] = android.os.SystemClock.elapsedRealtime()
                                 scope.launch {
+                                    dragOffsetPx.snapTo(endOffsetPx)
                                     dragOffsetPx.animateTo(
                                         targetValue = maxDragPx,
                                         animationSpec = spring(
@@ -582,6 +579,7 @@ fun PullToConnectTrack(
                                 onToggleTriggered(finalRightCenter)
                             } else {
                                 scope.launch {
+                                    dragOffsetPx.snapTo(endOffsetPx)
                                     dragOffsetPx.animateTo(
                                         targetValue = 0f,
                                         animationSpec = spring(
@@ -597,6 +595,7 @@ fun PullToConnectTrack(
                                 onOriginUpdated(finalLeftCenter)
                                 lastToggleAtMs[0] = android.os.SystemClock.elapsedRealtime()
                                 scope.launch {
+                                    dragOffsetPx.snapTo(endOffsetPx)
                                     dragOffsetPx.animateTo(
                                         targetValue = 0f,
                                         animationSpec = spring(
@@ -608,6 +607,7 @@ fun PullToConnectTrack(
                                 onToggleTriggered(finalLeftCenter)
                             } else {
                                 scope.launch {
+                                    dragOffsetPx.snapTo(endOffsetPx)
                                     dragOffsetPx.animateTo(
                                         targetValue = maxDragPx,
                                         animationSpec = spring(

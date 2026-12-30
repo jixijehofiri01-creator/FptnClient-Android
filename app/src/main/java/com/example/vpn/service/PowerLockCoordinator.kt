@@ -56,10 +56,10 @@ internal class AndroidWakeLockHandle(
 /**
  * Generation-scoped owner for VPN WakeLocks.
  *
- * Protects transient connect/reconnect handoffs via bounded generation tokens (`acquire` /
- * `releaseIfOwner`). Optional session-wide WakeLock primitives (`acquireSession` / `releaseSession`)
- * remain available, while [FptnVpnService] uses short-lived handoff tokens by default to avoid
- * preventing Android Doze during idle VPN sessions.
+ * Matches official upstream `FptnService::POWER_LOCK` by supporting a session-long
+ * `PARTIAL_WAKE_LOCK` while the tunnel is actively connected (preventing Android Doze from
+ * suspending the TUN loop and letting the 60s server idle timeout kill the WebSocket), while
+ * still protecting transient connect/reconnect handoffs via generation tokens.
  */
 internal class PowerLockCoordinator(
     private val handle: PowerWakeLockHandle,

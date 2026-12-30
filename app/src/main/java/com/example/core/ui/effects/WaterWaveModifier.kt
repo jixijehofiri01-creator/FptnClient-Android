@@ -90,17 +90,17 @@ private const val WATER_WAVE_AGSL_SHADER = """
         half r = content.eval(coordR).r;
         half4 centerSample = content.eval(coordG);
         half b = content.eval(coordB).b;
-        half a = centerSample.a;
 
         half3 refracted = half3(r, centerSample.g, b);
 
-        // Refined physical glass specular highlight & subtle trough shadow (premultiplied alpha safe)
+        // Refined physical glass specular highlight & subtle trough shadow
         float specular = clamp(crestSlope, 0.0, 1.0) * envelope * waveTint;
         float troughShadow = clamp(-crestSlope, 0.0, 1.0) * envelope * (waveTint * 0.42);
         half3 glassHighlight = mix(half3(0.86, 0.90, 0.98), half3(0.90, 0.99, 0.98), half(isConnect));
 
+        half a = centerSample.a;
         half3 finalRgb = clamp(
-            refracted + glassHighlight * half(specular) * a - half3(half(troughShadow) * a),
+            refracted + (glassHighlight * half(specular) - half3(half(troughShadow))) * a,
             half3(0.0),
             half3(a)
         );

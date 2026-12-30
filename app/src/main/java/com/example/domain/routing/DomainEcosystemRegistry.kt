@@ -9,14 +9,16 @@ data class ExpandedDomainPreview(
 )
 
 /**
- * Domain normalization, apex-vs-subdomain classifier, and platform ecosystem graph.
+ * Generic domain normalization, apex-vs-subdomain classifier, and global platform ecosystem graph.
  *
  * Rules:
- * - Any domain `example.org` matches `example.org` and all subdomains `*.example.org`.
- * - Entering an apex domain (e.g., `google.com`, `github.com`, `discord.com`, `meta.com`) with
- *   ecosystem expansion enabled includes related sibling and CDN domains for that platform.
- * - Entering a specific subdomain (e.g., `maps.google.com`, `drive.google.com`, `api.example.com`)
- *   stays scoped to that subdomain and its children (`*.maps.google.com`).
+ * - ANY domain `example.org` always matches `example.org` AND all subdomains `*.example.org`.
+ * - When the user enters an apex/root domain (e.g., `google.com`, `github.com`, `discord.com`,
+ *   `meta.com`, `apple.com`, `netflix.com`, etc.) with ecosystem expansion enabled, related sibling
+ *   and CDN domains of that platform are automatically included.
+ * - When the user enters a specific subdomain (e.g., `maps.google.com`, `drive.google.com`,
+ *   `api.example.com`), it is STRICTLY scoped to that subdomain and its children (`*.maps.google.com`)
+ *   without pulling in sibling services.
  */
 object DomainEcosystemRegistry {
 
@@ -220,8 +222,8 @@ object DomainEcosystemRegistry {
     )
 
     /**
-     * Service-level aliases used for precise exclusions or specific subdomain targeting
-     * (e.g. excluding `drive.google.com` also excludes Drive's dedicated API host without affecting other services).
+     * Dedicated service-level aliases used for precise service exclusions or specific subdomain targeting
+     * (e.g. excluding `drive.google.com` also excludes Drive's dedicated API host, without affecting Maps).
      */
     private val serviceSpecificAliases: Map<String, Set<String>> = mapOf(
         "drive.google.com" to setOf(

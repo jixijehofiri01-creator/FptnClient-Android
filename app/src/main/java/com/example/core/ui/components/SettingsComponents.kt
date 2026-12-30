@@ -32,10 +32,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -65,6 +67,9 @@ fun standardCardBorder(
     selected: Boolean = false,
     tier: GlassTier = GlassTier.CARD,
 ): BorderStroke {
+    glassBorderStroke(tier = tier)?.let { glassStroke ->
+        if (!selected) return glassStroke
+    }
     val cs = MaterialTheme.colorScheme
     val isPureOled = LocalIsOledTheme.current
     val isDark = cs.surface.luminance() < 0.45f
@@ -88,7 +93,8 @@ fun standardCardBorder(
 }
 
 /**
- * Shared Material 3 container used across settings screens with zero-overhead native rendering.
+ * Shared Material 3 container used across settings screens.
+ * Uses uniform hairline borders across all themes and integrates seamlessly with Glass mode.
  */
 @Composable
 fun SettingsCardGroup(
@@ -99,11 +105,13 @@ fun SettingsCardGroup(
 ) {
     val cs = MaterialTheme.colorScheme
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .glassSurfaceEffect(cornerRadius = 28.dp, tier = tier, variantSeed = variantSeed),
         shape = MaterialTheme.shapes.large,
         border = standardCardBorder(tier = tier),
         colors = CardDefaults.cardColors(
-            containerColor = cs.surfaceContainerLow,
+            containerColor = glassContainerColor(cs.surfaceContainerLow, tier = tier),
         ),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -113,7 +121,8 @@ fun SettingsCardGroup(
 }
 
 /**
- * Standardized Material 3 circular selection badge used across pickers and sheets.
+ * Standardized Material 3 Expressive circular selection badge used across pickers and sheets
+ * so checkmarks look identical everywhere.
  */
 @Composable
 fun StandardSelectionTick(
@@ -122,6 +131,11 @@ fun StandardSelectionTick(
     modifier: Modifier = Modifier,
 ) {
     val cs = MaterialTheme.colorScheme
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.92f,
+        animationSpec = M3ExpressiveSprings.fastSpatial(),
+        label = "selection_tick_scale",
+    )
     Surface(
         shape = CircleShape,
         color = if (selected) cs.primary else Color.Transparent,
@@ -130,7 +144,12 @@ fun StandardSelectionTick(
         } else {
             BorderStroke(1.5.dp, cs.outlineVariant.copy(alpha = 0.85f))
         },
-        modifier = modifier.size(22.dp),
+        modifier = modifier
+            .size(22.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (selected) {
@@ -169,18 +188,32 @@ fun OpenSourceCreditCard(
     onOpenUrl: ((String) -> Unit)? = null,
     cardTestTag: String? = null,
 ) {
+    val cs = MaterialTheme.colorScheme
     val interactionSource = rememberExpressiveInteractionSource()
+    val cardShape = RoundedCornerShape(22.dp)
+    val resolvedLinks = secondaryLinks.ifEmpty {
+        listOf(
+            OpenSourceCreditLink(
+                label = primaryUrlLabel,
+                url = "",
+                icon = Icons.AutoMirrored.Rounded.OpenInNew,
+            ),
+        )
+    }
+
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = Color(0xFF0A0B0E),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        shape = cardShape,
+        color = glassContainerColor(cs.surfaceContainerLow, tier = GlassTier.CARD),
+        border = standardCardBorder(tier = GlassTier.CARD),
         modifier = modifier
             .fillMaxWidth()
             .expressiveBounce(interactionSource, pressedScale = 0.985f)
+            .glassSurfaceEffect(cornerRadius = 22.dp, tier = GlassTier.CARD, variantSeed = title.hashCode())
+            .clip(cardShape)
             .let { if (cardTestTag != null) it.testTag(cardTestTag) else it }
             .clickable(
                 interactionSource = interactionSource,
-                indication = null,
+                indication = ripple(),
                 onClick = onPrimaryClick,
             ),
     ) {
@@ -188,24 +221,24 @@ fun OpenSourceCreditCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.White.copy(alpha = 0.12f),
-                    modifier = Modifier.size(34.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.size(38.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Code,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp),
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -214,73 +247,71 @@ fun OpenSourceCreditCard(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = cs.onSurface,
                     )
                     Text(
                         text = licenseBadge,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                        color = Color.White.copy(alpha = 0.62f),
+                        color = cs.primary,
                     )
                 }
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = primaryUrlLabel,
-                    tint = Color.White.copy(alpha = 0.80f),
+                    tint = cs.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
             }
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.78f),
+                color = cs.onSurfaceVariant,
             )
-            if (secondaryLinks.isEmpty()) {
-                Text(
-                    text = primaryUrlLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                    color = Color.White.copy(alpha = 0.92f),
-                )
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    secondaryLinks.forEach { link ->
-                        val linkInteraction = rememberExpressiveInteractionSource()
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White.copy(alpha = 0.10f),
-                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f)),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .expressiveBounce(linkInteraction, pressedScale = 0.96f)
-                                .let { if (link.testTag != null) it.testTag(link.testTag) else it }
-                                .clickable(
-                                    interactionSource = linkInteraction,
-                                    indication = null,
-                                ) {
-                                    onOpenUrl?.invoke(link.url) ?: onPrimaryClick()
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                resolvedLinks.forEach { link ->
+                    val linkInteraction = rememberExpressiveInteractionSource()
+                    val pillShape = RoundedCornerShape(14.dp)
+                    Surface(
+                        shape = pillShape,
+                        color = cs.surfaceContainerHigh,
+                        border = BorderStroke(0.9.dp, cs.outlineVariant.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .expressiveBounce(linkInteraction, pressedScale = 0.96f)
+                            .clip(pillShape)
+                            .let { if (link.testTag != null) it.testTag(link.testTag) else it }
+                            .clickable(
+                                interactionSource = linkInteraction,
+                                indication = ripple(),
                             ) {
-                                Icon(
-                                    imageVector = link.icon,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.90f),
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Text(
-                                    text = link.label,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
-                                    color = Color.White.copy(alpha = 0.94f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                                if (link.url.isNotBlank() && onOpenUrl != null) {
+                                    onOpenUrl(link.url)
+                                } else {
+                                    onPrimaryClick()
+                                }
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = link.icon,
+                                contentDescription = null,
+                                tint = cs.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = link.label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFamily),
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -341,11 +372,13 @@ fun SettingsToggleRow(
     subtitleStyle: TextStyle = MaterialTheme.typography.bodySmall,
 ) {
     val glowController = LocalGlowController.current
+    val rowInteraction: MutableInteractionSource = rememberExpressiveInteractionSource()
+    val switchInteraction: MutableInteractionSource = rememberExpressiveInteractionSource()
     val handleToggle: (Boolean) -> Unit = { next ->
         glowController?.triggerSubtlePulse(
             originX = 0.82f,
             isConnect = next,
-            strength = if (next) 0.72f else 0.52f,
+            strength = if (next) 0.82f else 0.62f,
         )
         onCheckedChange(next)
     }
@@ -353,7 +386,11 @@ fun SettingsToggleRow(
         .fillMaxWidth()
         .let {
             if (clickableRow) {
-                it.clickable { handleToggle(!checked) }
+                it
+                    .expressiveBounce(rowInteraction, pressedScale = 0.988f)
+                    .clickable(interactionSource = rowInteraction, indication = null) {
+                        handleToggle(!checked)
+                    }
             } else {
                 it
             }
@@ -378,6 +415,7 @@ fun SettingsToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = handleToggle,
+            interactionSource = switchInteraction,
             thumbContent = if (checked) {
                 {
                     Icon(
@@ -389,7 +427,9 @@ fun SettingsToggleRow(
             } else {
                 null
             },
-            modifier = Modifier.let { if (testTag != null) it.testTag(testTag) else it },
+            modifier = Modifier
+                .expressiveBounce(switchInteraction, pressedScale = 0.94f)
+                .let { if (testTag != null) it.testTag(testTag) else it },
         )
     }
 }

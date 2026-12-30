@@ -159,7 +159,8 @@ object TokenSecretCipher {
         val fingerprint = runCatching { Build.FINGERPRINT }.getOrNull()
         if (fingerprint.equals("robolectric", ignoreCase = true)) return true
         val vmName = runCatching { System.getProperty("java.vm.name") }.getOrNull().orEmpty()
-        val isAndroidVm = vmName.contains("Dalvik", ignoreCase = true) || vmName.contains("ART", ignoreCase = true)
-        return !isAndroidVm
+        val isAndroidRuntime = vmName.contains("Dalvik", ignoreCase = true) ||
+            vmName.contains("ART", ignoreCase = true)
+        return !isAndroidRuntime && fingerprint == null
     }
 }

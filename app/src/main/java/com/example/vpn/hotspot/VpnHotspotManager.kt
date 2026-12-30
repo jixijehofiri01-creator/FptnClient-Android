@@ -80,7 +80,7 @@ object VpnHotspotManager {
         val rootAlive = RootShellManager.isCachedRootSessionAlive() || RootShellManager.isRootAvailable.value
         val activeShared = _state.value.activeSharedInterfaces
 
-        val snapshot = if (rootAlive && Shell.getCachedShell()?.isRoot == true) {
+        val snapshot = if (rootAlive && RootShellManager.getActiveRootShellOrNull() != null) {
             probeViaRootShell(activeShared, manualInterfaces)
         } else {
             probeWithoutRoot(activeShared, manualInterfaces)
@@ -110,9 +110,9 @@ object VpnHotspotManager {
         activeShared: Set<String>,
         manualInterfaces: Set<String> = lastManualInterfaces,
     ): ProbeSnapshot {
-        val addrOut = runCatching { Shell.cmd("ip -4 -o addr show up").exec().out.joinToString("\n") }.getOrDefault("")
-        val linkOut = runCatching { Shell.cmd("ip -o link show up").exec().out.joinToString("\n") }.getOrDefault("")
-        val ruleOut = runCatching { Shell.cmd("ip rule show").exec().out.joinToString("\n") }.getOrDefault("")
+        val addrOut = runCatching { RootShellManager.execOnActiveRootShell("ip -4 -o addr show up")?.out?.joinToString("\n").orEmpty() }.getOrDefault("")
+        val linkOut = runCatching { RootShellManager.execOnActiveRootShell("ip -o link show up")?.out?.joinToString("\n").orEmpty() }.getOrDefault("")
+        val ruleOut = runCatching { RootShellManager.execOnActiveRootShell("ip rule show")?.out?.joinToString("\n").orEmpty() }.getOrDefault("")
 
         val upstreamIface = detectActiveUpstreamInterface(addrOut)
         val tetheringRuleIfaces = VpnHotspotRoutingPlanner.parseTetheringRuleInterfaces(ruleOut)
@@ -131,12 +131,12 @@ object VpnHotspotManager {
             excludeUpstreamName = upstreamIface,
         )
 
-        val neighOut = runCatching { Shell.cmd("ip neigh show").exec().out.joinToString("\n") }.getOrDefault("")
+        val neighOut = runCatching { RootShellManager.execOnActiveRootShell("ip neigh show")?.out?.joinToString("\n").orEmpty() }.getOrDefault("")
         val downstreamNames = (detected.map { it.name } + activeShared).toSet()
         val clients = VpnHotspotRoutingPlanner.parseIpNeighbours(neighOut, downstreamNames)
 
         val upstreamTable = if (upstreamIface.isNotEmpty()) {
-            val routeAllOut = runCatching { Shell.cmd("ip route show table all").exec().out.joinToString("\n") }.getOrDefault("")
+            val routeAllOut = runCatching { RootShellManager.execOnActiveRootShell("ip route show table all")?.out?.joinToString("\n").orEmpty() }.getOrDefault("")
             VpnHotspotRoutingPlanner.parseUpstreamTable(
                 ipRouteAllOutput = routeAllOut,
                 ipRuleOutput = ruleOut,
@@ -340,7 +340,7 @@ object VpnHotspotManager {
             )
 
             val execResult = opLock.withLock {
-                runCatching { Shell.cmd(*cmds.toTypedArray()).exec() }.getOrNull()
+                runCatching { RootShellManager.execOnActiveRootShell(*cmds.toTypedArray()) }.getOrNull()
             }
             if (execResult == null || !execResult.isSuccess) {
                 val err = execResult?.err?.joinToString(" | ")?.ifBlank { "exit=${execResult.code}" }
@@ -452,11 +452,11 @@ object VpnHotspotManager {
                 stopVpnSharingInternal()
                 opLock.withLock {
                     runCatching {
-                        Shell.cmd(
+                        RootShellManager.execOnActiveRootShell(
                             "cmd wifi stop-softap 2>/dev/null || true",
                             "cmd connectivity tether wifi off 2>/dev/null || true",
                             "cmd tethering stop-tethering wifi 2>/dev/null || true",
-                        ).exec()
+                        )
                     }
                 }
                 val refreshed = refreshStatus(manualInterfaces)
@@ -487,7 +487,7 @@ object VpnHotspotManager {
                 }
                 val softApCmd = softApCmdResult.getOrThrow()
                 opLock.withLock {
-                    runCatching { Shell.cmd(softApCmd).exec() }
+                    runCatching { RootShellManager.execOnActiveRootShell(softApCmd) }
                 }
                 // Wait briefly for ap0/ap_br_*/wlan1/wlan2/swlan0 to come up with an IPv4 subnet
                 repeat(9) {
@@ -549,9 +549,7 @@ object VpnHotspotManager {
         val cmds = VpnHotspotRoutingPlanner.buildStopCommands(activeIfaces)
         opLock.withLock {
             runCatching {
-                if (Shell.getCachedShell()?.isRoot == true || RootShellManager.isRootAvailable.value) {
-                    Shell.cmd(*cmds.toTypedArray()).exec()
-                }
+                RootShellManager.execOnActiveRootShell(*cmds.toTypedArray())
             }
         }
         AppLogStore.info("VpnHotspot", "Правила vpnhotspot_fwd / vpnhotspot_masquerade / TTL очищены")

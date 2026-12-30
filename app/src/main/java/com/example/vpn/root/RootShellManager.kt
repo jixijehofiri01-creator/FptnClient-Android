@@ -66,13 +66,63 @@ object RootShellManager {
     private val dynamicDirectBypassedIps = java.util.Collections.synchronizedSet(linkedSetOf<String>())
     private val dynamicSecondaryVpnIfaces = java.util.Collections.synchronizedSet(linkedSetOf<String>())
 
+    @Volatile
+    private var customVerifiedRootShell: Shell? = null
+
+    private fun verifyShellUidZero(shell: Shell?): Pair<Boolean, String> {
+        if (shell == null || !shell.isAlive) return false to "shell not alive"
+        return runCatching {
+            val idRes = shell.newJob().add("id").exec()
+            val out = idRes.out.joinToString(" ").trim()
+            val ok = idRes.isSuccess && out.contains("uid=0")
+            ok to out.ifBlank { "exit=${idRes.code}" }
+        }.getOrElse { ex ->
+            false to (ex.message ?: ex.javaClass.simpleName)
+        }
+    }
+
     /**
-     * Zero-process fast check: returns true when Root was already confirmed and libsu's cached
+     * Returns an active, verified UID=0 shell (either libsu's default cached shell or a verified
+     * custom su shell opened for KernelSU / APatch / non-standard su binaries).
+     */
+    fun getActiveRootShellOrNull(): Shell? {
+        if (isRobolectricJvm()) return null
+        val cached = runCatching { Shell.getCachedShell() }.getOrNull()
+        if (cached != null && cached.isAlive && cached.isRoot) {
+            return cached
+        }
+        val custom = customVerifiedRootShell
+        if (custom != null && custom.isAlive) {
+            return custom
+        }
+        return null
+    }
+
+    /**
+     * Executes commands on the active persistent verified root shell without spawning new `su` processes.
+     */
+    fun execOnActiveRootShell(vararg commands: String): Shell.Result? {
+        if (isRobolectricJvm() || commands.isEmpty()) return null
+        val active = getActiveRootShellOrNull()
+        if (active != null) {
+            return runCatching { active.newJob().add(*commands).exec() }.getOrNull()
+        }
+        if (_isRootAvailable.value) {
+            val cached = runCatching { Shell.getCachedShell() }.getOrNull()
+            if (cached != null && cached.isRoot) {
+                return runCatching { cached.newJob().add(*commands).exec() }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    /**
+     * Zero-process fast check: returns true when Root was already confirmed and a persistent
      * root shell is alive, avoiding redundant `su -c id` spawns and Magisk toast spam on every connect!
      */
     fun isCachedRootSessionAlive(): Boolean {
         if (isRobolectricJvm()) return false
-        val alive = _isRootAvailable.value && runCatching { Shell.getCachedShell()?.isRoot == true }.getOrDefault(false)
+        val alive = _isRootAvailable.value && getActiveRootShellOrNull() != null
         _isPersistentSessionAlive.value = alive
         return alive
     }
@@ -84,14 +134,14 @@ object RootShellManager {
         if (!isCachedRootSessionAlive()) return emptyList()
         val safeOwn = SafeRootRulePlanner.sanitizeTunName(ownTunName)
         return runCatching {
-            val res = Shell.cmd(
+            val res = execOnActiveRootShell(
                 "for _d in /sys/class/net/*; do " +
                     "_if=\"\${_d##*/}\"; " +
                     "_t=\$(cat \"\$_d/type\" 2>/dev/null || echo 0); " +
                     "if [ -e \"\$_d/tun_flags\" ] || [ \"\$_t\" = \"65534\" ] || [ \"\$_t\" = \"512\" ] || grep -Eq \"DEVTYPE=(wireguard|ppp|tun)\" \"\$_d/uevent\" 2>/dev/null; then " +
                     "echo \"\$_if\"; " +
                     "fi; done",
-            ).exec()
+            ) ?: return emptyList()
             res.out.mapNotNull { SafeRootRulePlanner.sanitizeSecondaryInterfaceName(it, safeOwn) }.distinct()
         }.getOrDefault(emptyList())
     }
@@ -107,6 +157,9 @@ object RootShellManager {
         "/su/bin/su",
         "/product/bin/su",
         "/odm/bin/su",
+        "/data/adb/ksu/bin/su",
+        "/data/adb/ap/bin/su",
+        "/data/adb/magisk/su",
     )
 
     private val knownRootIndicators = knownSuExecutables + listOf(
@@ -126,7 +179,7 @@ object RootShellManager {
             Shell.setDefaultBuilder(
                 Shell.Builder.create()
                     .setFlags(Shell.FLAG_REDIRECT_STDERR)
-                    .setTimeout(5),
+                    .setTimeout(25),
             )
         }
     }
@@ -147,7 +200,7 @@ object RootShellManager {
      * This is critical because revoking Root in Magisk/KernelSU/APatch does NOT kill an already-open
      * libsu shell process - it only rejects NEW `su` invocations.
      */
-    private fun probeFreshSuProcess(timeoutMs: Long = 2800L): Pair<Boolean, String> {
+    private fun probeFreshSuProcess(timeoutMs: Long = 22_000L): Triple<Boolean, String, String?> {
         val candidates = buildList {
             add("su")
             knownSuExecutables.forEach { path ->
@@ -185,15 +238,21 @@ object RootShellManager {
                     destroyProcessCompat(process)
                     runCatching { readerThread.join(150L) }
                     lastReason = "Таймаут ответа su ($suBin)"
-                    continue
+                    // Stop after first real su binary timed out instead of spamming sequential dialogs
+                    break
                 }
                 runCatching { readerThread.join(300L) }
                 val output = outputBuilder.toString().trim()
-                if (process.exitValue() == 0 && output.contains("uid=0")) {
-                    return true to output
+                val exitCode = process.exitValue()
+                if (exitCode == 0 && output.contains("uid=0")) {
+                    return Triple(true, output, suBin)
                 }
                 if (output.isNotBlank()) {
                     lastReason = output.take(120)
+                }
+                // Stop if `su` responded with explicit denial rather than ENOENT/not-found
+                if (exitCode != 127 && output.contains("denied", ignoreCase = true)) {
+                    break
                 }
             } catch (ex: Exception) {
                 lastReason = ex.message?.take(120) ?: ex.javaClass.simpleName
@@ -201,7 +260,7 @@ object RootShellManager {
                 runCatching { process?.destroy() }
             }
         }
-        return false to lastReason
+        return Triple(false, lastReason, null)
     }
 
     private fun waitForProcessCompat(process: Process, timeoutMs: Long): Boolean {
@@ -230,12 +289,17 @@ object RootShellManager {
 
     private fun closeCachedLibsuShell() {
         runCatching { Shell.getCachedShell()?.close() }
+        val custom = customVerifiedRootShell
+        customVerifiedRootShell = null
+        runCatching { custom?.close() }
         _isPersistentSessionAlive.value = false
     }
 
     /**
-     * Non-intrusive startup root detection compatible with Magisk, KernelSU, and APatch.
-     * Opens ONE persistent libsu root shell and reuses it for the entire app lifetime (zero repeated su prompts).
+     * Startup root detection compatible with Magisk, KernelSU, KernelSU-Next, and APatch.
+     * Reuses an active root shell or opens a verified shell when `su` is present on the device
+     * (note: `Shell.isAppGrantedRoot()` returns `null` before the first shell is opened in libsu,
+     * so we probe cleanly when `su` exists instead of wrongly reporting Root unavailable).
      */
     suspend fun detectRootAvailability(): Boolean = withContext(Dispatchers.IO) {
         if (isRobolectricJvm()) {
@@ -245,80 +309,167 @@ object RootShellManager {
             return@withContext false
         }
 
-        val suVisible = hasSuInEnvironmentOrCommonPaths()
-        if (!suVisible && runCatching { Shell.isAppGrantedRoot() }.getOrNull() != true) {
-            _isRootAvailable.value = false
-            _isPersistentSessionAlive.value = false
-            _lastProbeDetail.value = "Бинарный файл su не обнаружен в PATH (если используется KernelSU/DenyList - запросите вручную в Разрешениях)"
-            return@withContext false
+        val existing = getActiveRootShellOrNull()
+        if (existing != null) {
+            val (ok, detail) = verifyShellUidZero(existing)
+            if (ok) {
+                _isRootAvailable.value = true
+                _isPersistentSessionAlive.value = true
+                _lastProbeDetail.value = "Root активен ($detail)"
+                return@withContext true
+            }
         }
 
-        verifyRootNow(forceFreshProbe = false)
+        val suVisible = hasSuInEnvironmentOrCommonPaths()
+        val grantedState = runCatching { Shell.isAppGrantedRoot() }.getOrNull()
+        // In libsu, isAppGrantedRoot() is null until the first shell is constructed.
+        // If Root was already granted or an su binary is present, verify cleanly without blocking forever.
+        if (grantedState == true || (grantedState == null && suVisible)) {
+            val shell = runCatching { Shell.getShell() }.getOrNull()
+            if (shell != null && shell.isRoot) {
+                val (ok, detail) = verifyShellUidZero(shell)
+                if (ok) {
+                    _isRootAvailable.value = true
+                    _isPersistentSessionAlive.value = true
+                    _lastProbeDetail.value = "Root активен ($detail)"
+                    return@withContext true
+                }
+            }
+            if (shell != null && !shell.isRoot) {
+                runCatching { shell.close() }
+            }
+        }
+
+        _isRootAvailable.value = false
+        _isPersistentSessionAlive.value = false
+        _lastProbeDetail.value = if (suVisible) {
+            "Root-права ещё не выданы — нажмите «Запросить права Root»"
+        } else {
+            "Бинарный файл su не обнаружен в PATH — если используется Magisk/KernelSU/APatch, нажмите «Запросить права Root»"
+        }
+        false
     }
 
     /**
-     * Explicit user-initiated Root probe (for Magisk / KernelSU / APatch where DenyList or
-     * kernel-level su hides su paths from File.exists() until su is actually invoked).
+     * Explicit user-initiated Root request (compatible with Magisk, KernelSU, KernelSU-Next, and APatch).
+     * Uses fresh explicit builders + raw `su` fallback with a generous 25s interactive timeout so
+     * the superuser manager prompt is ALWAYS triggered cleanly even if libsu cached a non-root shell earlier.
      */
+    @Suppress("DEPRECATION")
     suspend fun requestRootAccessExplicitly(): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         if (isRobolectricJvm()) {
             val msg = "Root-проверка недоступна в тестовой среде"
             _lastProbeDetail.value = msg
             return@withContext false to msg
         }
+        _lastProbeDetail.value = "Запрос прав суперпользователя (Magisk / KernelSU / APatch)…"
         AppLogStore.info("RootMode", "Пользователь запросил выдачу прав Root (Magisk / KernelSU / APatch)...")
-        // Always drop any stale cached shell first so Magisk/KernelSU receives a brand-new su request
         closeCachedLibsuShell()
+        configureShellFactory()
 
-        // Step 1: Try libsu interactive Shell.Builder with 20s timeout (triggers Magisk popup reliably!)
-        val libsuShell = runCatching {
+        // Step 1: Fresh explicit Shell.Builder (immune to stale/locked libsu default builder!)
+        val mountMasterShell = runCatching {
             Shell.Builder.create()
-                .setFlags(Shell.FLAG_REDIRECT_STDERR)
-                .setTimeout(20)
+                .setFlags(Shell.FLAG_REDIRECT_STDERR or Shell.FLAG_MOUNT_MASTER)
+                .setTimeout(25)
                 .build()
         }.getOrNull()
-        try {
-            val libsuGranted = libsuShell?.isRoot == true
-            if (libsuGranted) {
-                val idRes = runCatching { libsuShell.newJob().add("id").exec() }.getOrNull()
-                val idOut = idRes?.out?.joinToString(" ")?.trim().orEmpty()
-                if (idOut.contains("uid=0")) {
-                    ensureLibsuRootShell()
-                    _lastProbeDetail.value = "Root активен ($idOut)"
-                    AppLogStore.info("RootMode", "Подтверждён Root-доступ через libsu: $idOut")
-                    _isRootAvailable.value = true
-                    return@withContext true to _lastProbeDetail.value
-                }
+        if (mountMasterShell != null) {
+            val (ok, idOut) = verifyShellUidZero(mountMasterShell)
+            if (ok) {
+                customVerifiedRootShell = mountMasterShell
+                _lastProbeDetail.value = "Root активен ($idOut)"
+                AppLogStore.info("RootMode", "Подтверждён Root-доступ (MOUNT_MASTER): $idOut")
+                _isRootAvailable.value = true
+                _isPersistentSessionAlive.value = true
+                return@withContext true to _lastProbeDetail.value
+            } else {
+                runCatching { mountMasterShell.close() }
             }
-        } finally {
-            runCatching { libsuShell?.close() }
         }
 
-        // Step 2: Direct fresh `su -c id` with generous 20s interactive timeout for Magisk dialog
-        val (freshOk, freshOut) = probeFreshSuProcess(timeoutMs = 20_000L)
-        val granted = if (freshOk) {
-            ensureLibsuRootShell()
-            _lastProbeDetail.value = "Root активен ($freshOut)"
-            AppLogStore.info("RootMode", "Подтверждён Root-доступ: $freshOut")
-            true
-        } else {
-            closeCachedLibsuShell()
-            val hint = "Root не выдан ($freshOut). В Magisk разрешите запрос su (и проверьте DenyList); в KernelSU/APatch выдайте суперпользователя для FPTN VPN вручную в менеджере."
-            _lastProbeDetail.value = hint
-            AppLogStore.warn("RootMode", hint)
-            false
+        // Step 2: Standard libsu default Shell.getShell()
+        val primaryShell = runCatching { Shell.getShell() }.getOrNull()
+        if (primaryShell != null && primaryShell.isRoot) {
+            val (ok, idOut) = verifyShellUidZero(primaryShell)
+            if (ok) {
+                _lastProbeDetail.value = "Root активен ($idOut)"
+                AppLogStore.info("RootMode", "Подтверждён Root-доступ через libsu: $idOut")
+                _isRootAvailable.value = true
+                _isPersistentSessionAlive.value = true
+                return@withContext true to _lastProbeDetail.value
+            }
         }
-        _isRootAvailable.value = granted
-        _isPersistentSessionAlive.value = granted && runCatching { Shell.getCachedShell()?.isRoot == true }.getOrDefault(false)
-        granted to _lastProbeDetail.value
+        runCatching { Shell.getCachedShell()?.close() }
+
+        // Step 3: Direct raw `su -c id` invocation (reliably pops Magisk/KSU/APatch dialog on custom setups)
+        val (freshOk, freshOut, workingSuBin) = probeFreshSuProcess(timeoutMs = 22_000L)
+        if (freshOk) {
+            val suCmd = workingSuBin ?: "su"
+            val persistentShell = runCatching {
+                Shell.Builder.create()
+                    .setFlags(Shell.FLAG_REDIRECT_STDERR)
+                    .setTimeout(25)
+                    .build(suCmd)
+            }.getOrNull()
+            if (persistentShell != null && verifyShellUidZero(persistentShell).first) {
+                customVerifiedRootShell = persistentShell
+            } else {
+                runCatching { persistentShell?.close() }
+                ensureLibsuRootShell()
+            }
+            val persistent = getActiveRootShellOrNull() != null
+            if (persistent) {
+                _lastProbeDetail.value = "Root активен ($freshOut)"
+                AppLogStore.info("RootMode", "Подтверждён Root-доступ через $suCmd: $freshOut")
+                _isRootAvailable.value = true
+                _isPersistentSessionAlive.value = true
+                return@withContext true to _lastProbeDetail.value
+            }
+        }
+
+        // Step 4: Direct persistent su binaries verified strictly via `id` containing uid=0
+        val directCandidates = buildList {
+            add("su")
+            knownSuExecutables.forEach { path ->
+                if (runCatching { File(path).exists() }.getOrDefault(false)) add(path)
+            }
+        }.distinct()
+        for (suCmd in directCandidates) {
+            val directShell = runCatching {
+                Shell.Builder.create()
+                    .setFlags(Shell.FLAG_REDIRECT_STDERR)
+                    .setTimeout(25)
+                    .build(suCmd)
+            }.getOrNull()
+            if (directShell != null) {
+                val (ok, idOut) = verifyShellUidZero(directShell)
+                if (ok) {
+                    customVerifiedRootShell = directShell
+                    _lastProbeDetail.value = "Root активен ($idOut)"
+                    AppLogStore.info("RootMode", "Подтверждён Root-доступ через $suCmd: $idOut")
+                    _isRootAvailable.value = true
+                    _isPersistentSessionAlive.value = true
+                    return@withContext true to _lastProbeDetail.value
+                } else {
+                    runCatching { directShell.close() }
+                }
+            }
+        }
+
+        closeCachedLibsuShell()
+        val hint = "Root не выдан ($freshOut). В Magisk разрешите запрос su и убедитесь, что приложение не в DenyList; в KernelSU/APatch выдайте суперпользователя вручную в менеджере."
+        _lastProbeDetail.value = hint
+        AppLogStore.warn("RootMode", hint)
+        _isRootAvailable.value = false
+        _isPersistentSessionAlive.value = false
+        false to hint
     }
 
     /**
      * Verifies Root access.
-     * - Default (`forceFreshProbe = false`): reuses the SINGLE persistent libsu shell (`Shell.getShell()`)
-     *   with ZERO extra `su` spawns and ZERO repeated Magisk/KernelSU toasts!
-     * - Explicit (`forceFreshProbe = true`): spawns a fresh `su -c id` check (only on manual user tap
-     *   or when an actual root command fails unexpectedly).
+     * - Default (`forceFreshProbe = false`): reuses the SINGLE persistent root shell with ZERO extra `su` spawns.
+     * - Explicit (`forceFreshProbe = true`): spawns a fresh `su -c id` check when an actual root command fails.
      */
     suspend fun verifyRootNow(forceFreshProbe: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         if (isRobolectricJvm()) {
@@ -329,38 +480,53 @@ object RootShellManager {
         val wasAvailable = _isRootAvailable.value
 
         if (!forceFreshProbe) {
-            val persistentOk = runCatching {
-                val shell = Shell.getCachedShell()?.takeIf { it.isRoot } ?: Shell.getShell()
-                if (shell.isRoot) {
-                    val idRes = shell.newJob().add("id").exec()
-                    val out = idRes.out.joinToString(" ").trim()
-                    if (idRes.isSuccess && out.contains("uid=0")) {
-                        _isRootAvailable.value = true
-                        _isPersistentSessionAlive.value = true
-                        _lastProbeDetail.value = "Root активен ($out)"
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
+            val existing = getActiveRootShellOrNull()
+            if (existing != null) {
+                val (ok, out) = verifyShellUidZero(existing)
+                if (ok) {
+                    _isRootAvailable.value = true
+                    _isPersistentSessionAlive.value = true
+                    _lastProbeDetail.value = "Root активен ($out)"
+                    return@withContext true
                 }
-            }.getOrDefault(false)
-            if (persistentOk) return@withContext true
+            }
+            val cachedOrNew = runCatching { Shell.getShell() }.getOrNull()
+            if (cachedOrNew != null && cachedOrNew.isRoot) {
+                val (ok, out) = verifyShellUidZero(cachedOrNew)
+                if (ok) {
+                    _isRootAvailable.value = true
+                    _isPersistentSessionAlive.value = true
+                    _lastProbeDetail.value = "Root активен ($out)"
+                    return@withContext true
+                }
+            }
         }
 
-        val (freshOk, freshDetail) = probeFreshSuProcess()
+        val (freshOk, freshDetail, workingSuBin) = probeFreshSuProcess(timeoutMs = 15_000L)
         if (freshOk) {
             ensureLibsuRootShell()
-            _isRootAvailable.value = true
-            _isPersistentSessionAlive.value = runCatching { Shell.getCachedShell()?.isRoot == true }.getOrDefault(false)
+            if (getActiveRootShellOrNull() == null) {
+                val alt = runCatching {
+                    Shell.Builder.create()
+                        .setFlags(Shell.FLAG_REDIRECT_STDERR)
+                        .setTimeout(25)
+                        .build(workingSuBin ?: "su")
+                }.getOrNull()
+                if (verifyShellUidZero(alt).first) {
+                    customVerifiedRootShell = alt
+                } else {
+                    runCatching { alt?.close() }
+                }
+            }
+            val alive = getActiveRootShellOrNull() != null
+            _isRootAvailable.value = alive
+            _isPersistentSessionAlive.value = alive
             _lastProbeDetail.value = "Root подтверждён ($freshDetail)"
-            return@withContext true
+            return@withContext alive
         }
 
         // Fresh su denied -> Root was revoked or is unavailable!
         if (_areRulesActive.value) {
-            // Attempt to flush rules via any still-open cached shell BEFORE closing it so user keeps internet!
             cleanupRulesSynchronously()
         }
         closeCachedLibsuShell()
@@ -380,50 +546,8 @@ object RootShellManager {
             if (cached == null || !cached.isRoot) {
                 Shell.getShell()
             }
-            _isPersistentSessionAlive.value = Shell.getCachedShell()?.isRoot == true
+            _isPersistentSessionAlive.value = getActiveRootShellOrNull() != null
         }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun tryAcquireRootShell(): Boolean {
-        val primary = runCatching {
-            val shell = Shell.getShell()
-            if (shell.isRoot) {
-                val idRes = Shell.cmd("id").exec()
-                val out = idRes.out.joinToString(" ").trim()
-                val ok = idRes.isSuccess && out.contains("uid=0")
-                if (ok) {
-                    _lastProbeDetail.value = "Root активен ($out)"
-                    AppLogStore.info("RootMode", "Подтверждён Root-доступ: $out")
-                }
-                ok
-            } else {
-                false
-            }
-        }.getOrDefault(false)
-
-        if (primary) return true
-
-        val fallback = runCatching {
-            val altShell = Shell.Builder.create()
-                .setFlags(Shell.FLAG_REDIRECT_STDERR)
-                .setTimeout(5)
-                .build("su")
-            val isRoot = altShell.isRoot
-            runCatching { altShell.close() }
-            if (isRoot) {
-                _lastProbeDetail.value = "Root активен (прямой su без MOUNT_MASTER)"
-                AppLogStore.info("RootMode", "Root подтверждён через прямой su")
-            }
-            isRoot
-        }.getOrDefault(false)
-
-        if (!fallback) {
-            closeCachedLibsuShell()
-            _lastProbeDetail.value = "Root-права не получены: убедитесь, что приложение НЕ находится в Magisk DenyList / Umount и разрешите доступ в Magisk/KernelSU."
-            AppLogStore.warn("RootMode", _lastProbeDetail.value)
-        }
-        return fallback
     }
 
     /**
@@ -511,7 +635,8 @@ object RootShellManager {
 
             val t0 = System.currentTimeMillis()
             val result = runCatching {
-                Shell.cmd(*commands.toTypedArray()).exec()
+                execOnActiveRootShell(*commands.toTypedArray())
+                    ?: throw IllegalStateException("Активная Root-сессия отсутствует")
             }.getOrElse { ex ->
                 AppLogStore.error("RootMode", "Exception while executing ${commands.size} root routing commands", ex)
                 cleanupRulesSynchronously(safeTunName)
@@ -529,10 +654,10 @@ object RootShellManager {
                     "Изолированные цепочки ${SafeRootRulePlanner.CHAIN_OUTPUT} + ${SafeRootRulePlanner.CHAIN_POSTROUTING_MSS} активированы за ${elapsedMs}ms (cmds=${commands.size}, dev=$safeTunName, server=$vpnServerIpv4, dns=$dnsServerIpv4, UID=$appUid + sys=${systemBypassUids.size}, CIDRs=${bypassCidrs.size}, directIPs=${extraDirectIpv4s.size}, table=${SafeRootRulePlanner.ROUTING_TABLE_ID}$chainLabel$ttlLabel$dnsLabel)",
                 )
                 val diagSnap = runCatching {
-                    Shell.cmd(
-                        "ip -4 rule show | grep -E '12600|198|46000000' || true",
+                    execOnActiveRootShell(
+                        "ip -4 rule show | grep -E '12600|14500|198|46000000' || true",
                         "ip -4 route show table ${SafeRootRulePlanner.ROUTING_TABLE_ID} 2>/dev/null || true",
-                    ).exec().out.joinToString(" ; ").take(600)
+                    )?.out?.joinToString(" ; ")?.take(600).orEmpty()
                 }.getOrDefault("")
                 if (diagSnap.isNotBlank()) {
                     AppLogStore.debug("RootMode", "Kernel policy verify: $diagSnap")
@@ -551,7 +676,6 @@ object RootShellManager {
         }
 
         if (needsReverify) {
-            // Reactively re-check if Root was revoked in Magisk/KernelSU outside the lock
             verifyRootNow(forceFreshProbe = true)
         }
         applyResult
@@ -592,11 +716,9 @@ object RootShellManager {
                 }
             }
             runCatching {
-                val shell = Shell.getCachedShell()?.takeIf { it.isRoot }
-                    ?: runCatching { Shell.getShell() }.getOrNull()?.takeIf { it.isRoot }
-                if (shell != null) {
+                val res = execOnActiveRootShell(*cmds.toTypedArray())
+                if (res != null) {
                     _isPersistentSessionAlive.value = true
-                    val res = shell.newJob().add(*cmds.toTypedArray()).exec()
                     if (res.isSuccess) {
                         val ifaceLabel = preferredPhysicalInterface?.let { ", uplink=$it" }.orEmpty()
                         AppLogStore.info("RootMode", "Маршруты $safeTunName атомарно обновлены (MTU=$mtu$ifaceLabel)")
@@ -637,18 +759,13 @@ object RootShellManager {
         return rootOpLock.withLock {
             if (!_areRulesActive.value) return@withLock 0
             runCatching {
-                val shell = Shell.getCachedShell()
-                if (shell != null && shell.isRoot) {
-                    val res = Shell.cmd(*cmds.toTypedArray()).exec()
-                    if (res.isSuccess) {
-                        AppLogStore.info(
-                            "RootMode",
-                            "Авто-обход интерфейса стороннего VPN активирован: ${newlyAdded.joinToString(", ")}",
-                        )
-                        newlyAdded.size
-                    } else {
-                        0
-                    }
+                val res = execOnActiveRootShell(*cmds.toTypedArray())
+                if (res != null && res.isSuccess) {
+                    AppLogStore.info(
+                        "RootMode",
+                        "Авто-обход интерфейса стороннего VPN активирован: ${newlyAdded.joinToString(", ")}",
+                    )
+                    newlyAdded.size
                 } else {
                     0
                 }
@@ -676,12 +793,7 @@ object RootShellManager {
         return rootOpLock.withLock {
             if (!_areRulesActive.value) return@withLock false
             runCatching {
-                val shell = Shell.getCachedShell()?.takeIf { it.isRoot }
-                if (shell != null) {
-                    shell.newJob().add(*cmds.toTypedArray()).exec().isSuccess
-                } else {
-                    false
-                }
+                execOnActiveRootShell(*cmds.toTypedArray())?.isSuccess == true
             }.getOrDefault(false)
         }
     }
@@ -711,13 +823,7 @@ object RootShellManager {
         return rootOpLock.withLock {
             if (!_areRulesActive.value) return@withLock 0
             runCatching {
-                val shell = Shell.getCachedShell()
-                if (shell != null && shell.isRoot) {
-                    Shell.cmd(*cmds.toTypedArray()).exec()
-                    cmds.size
-                } else {
-                    0
-                }
+                if (execOnActiveRootShell(*cmds.toTypedArray()) != null) cmds.size else 0
             }.getOrDefault(0)
         }
     }
@@ -732,8 +838,9 @@ object RootShellManager {
         dynamicSecondaryVpnIfaces.clear()
         val cleanupCommands = SafeRootRulePlanner.buildRulesOnlyCleanupCommands()
         val executed = runCatching {
-            if (Shell.getCachedShell()?.isRoot == true || _isRootAvailable.value) {
-                Shell.cmd(*cleanupCommands.toTypedArray()).exec().isSuccess
+            val active = getActiveRootShellOrNull()
+            if (active != null) {
+                active.newJob().add(*cleanupCommands.toTypedArray()).exec().isSuccess
             } else {
                 true
             }
@@ -752,8 +859,9 @@ object RootShellManager {
         )
         val cleanupCommands = namesToClean.flatMap { SafeRootRulePlanner.buildTunCleanupCommands(it) }
         runCatching {
-            if (Shell.getCachedShell()?.isRoot == true || _isRootAvailable.value) {
-                Shell.cmd(*cleanupCommands.toTypedArray()).exec().isSuccess
+            val active = getActiveRootShellOrNull()
+            if (active != null) {
+                active.newJob().add(*cleanupCommands.toTypedArray()).exec().isSuccess
             } else {
                 true
             }
@@ -775,9 +883,9 @@ object RootShellManager {
         val cleanupCommands = SafeRootRulePlanner.buildRulesOnlyCleanupCommands() +
             namesToClean.flatMap { SafeRootRulePlanner.buildTunCleanupCommands(it) }
         val executed = runCatching {
-            if (Shell.getCachedShell()?.isRoot == true || _isRootAvailable.value) {
-                val res = Shell.cmd(*cleanupCommands.toTypedArray()).exec()
-                res.isSuccess
+            val active = getActiveRootShellOrNull()
+            if (active != null) {
+                active.newJob().add(*cleanupCommands.toTypedArray()).exec().isSuccess
             } else {
                 true
             }

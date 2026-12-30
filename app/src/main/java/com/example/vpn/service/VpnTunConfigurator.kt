@@ -174,8 +174,7 @@ internal object VpnTunConfigurator {
             }
         }
 
-        // Capture public IPv6 inside TUN to prevent IPv6 leaks without trapping link-local/ULA:
-        // on API 33+ exclude reserved IPv6 prefixes and capture ::/0; on API < 33 route global unicast 2000::/3.
+        // Capture global IPv6 inside TUN to prevent IPv6 leaks while preserving link-local/multicast on all API levels.
         runCatching {
             builder.addAddress(OFFICIAL_TUN_IPV6, 128)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -186,6 +185,8 @@ internal object VpnTunConfigurator {
                 }
                 builder.addRoute("::", 0)
             } else {
+                // API < 33 lacks excludeRoute(); routing 2000::/3 prevents global IPv6 leaks
+                // without hijacking fe80::/10 link-local or ff00::/8 multicast traffic.
                 builder.addRoute("2000::", 3)
             }
             if (settings.allowIpv6 && !dnsServerIpv6.isNullOrBlank()) {

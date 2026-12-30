@@ -36,27 +36,28 @@ class CidrIndex private constructor(
         return false
     }
 
-    fun overlaps(rangeStart: Long, rangeEnd: Long): Boolean {
+    fun containsIpv4(ipv4: String): Boolean {
+        val parsed = CidrBlock.parseIpv4(ipv4) ?: return false
+        return contains(parsed)
+    }
+
+    /** Returns true if any disjoint interval in this index overlaps `[rangeStart, rangeEnd]`. */
+    fun overlapsRange(rangeStart: Long, rangeEnd: Long): Boolean {
         val n = starts.size
         if (n == 0 || rangeStart > rangeEnd) return false
         var lo = 0
         var hi = n - 1
-        var firstIdx = n
         while (lo <= hi) {
             val mid = (lo + hi) ushr 1
-            if (ends[mid] >= rangeStart) {
-                firstIdx = mid
+            if (ends[mid] < rangeStart) {
+                lo = mid + 1
+            } else if (starts[mid] > rangeEnd) {
                 hi = mid - 1
             } else {
-                lo = mid + 1
+                return true
             }
         }
-        return firstIdx < n && starts[firstIdx] <= rangeEnd
-    }
-
-    fun containsIpv4(ipv4: String): Boolean {
-        val parsed = CidrBlock.parseIpv4(ipv4) ?: return false
-        return contains(parsed)
+        return false
     }
 
     companion object {
@@ -221,7 +222,7 @@ object CidrAggregator {
         return exactClean
             .sortedWith(
                 compareByDescending<CidrBlock> { block ->
-                    priorityIndex != null && priorityIndex.overlaps(block.startIp, block.endIp)
+                    priorityIndex != null && priorityIndex.overlapsRange(block.startIp, block.endIp)
                 }
                     .thenBy { it.prefixLength }
                     .thenBy { it.startIp },

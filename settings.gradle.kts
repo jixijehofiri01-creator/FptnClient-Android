@@ -22,12 +22,12 @@ dependencyResolutionManagement {
     maven {
       url = uri("https://jitpack.io")
       content {
-        includeGroup("com.github.topjohnwu.libsu")
+        includeGroupByRegex("com\\.github\\.topjohnwu.*")
       }
     }
   }
 }
 
-rootProject.name = "FPTNFlow"
+rootProject.name = "FptnClient-Android"
 
 include(":app")

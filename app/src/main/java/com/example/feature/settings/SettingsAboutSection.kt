@@ -70,6 +70,10 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.core.config.FptnConstants
 import com.example.core.haptics.HapticEngine
+import com.example.core.ui.components.OpenSourceCreditCard
+import com.example.core.ui.components.OpenSourceCreditLink
+import com.example.core.ui.components.UnifiedActionButton
+import com.example.core.ui.components.UnifiedButtonStyle
 import com.example.core.ui.localization.LocalIsRussian
 import com.example.core.ui.localization.tr
 import com.example.core.ui.theme.M3ExpressiveSprings
@@ -87,6 +91,7 @@ internal fun SettingsSponsorsAndAboutContent(
     isLoadingProjectMeta: Boolean,
     hapticEngine: HapticEngine,
     onRefreshProjectMeta: () -> Unit,
+    onOpenFptnTribute: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -157,14 +162,17 @@ internal fun SettingsSponsorsAndAboutContent(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = tr("Оригинальный проект FPTN", "Original FPTN Project"),
-                                style = MaterialTheme.typography.titleSmall,
+                                text = tr("Спасибо команде FPTN", "Thank You, FPTN Team"),
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = cs.primary,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = projectMeta.description,
+                                text = tr(
+                                    "Некоммерческий open-source проект, протокол и сообщество, благодаря которому существует свободный доступ к сети.",
+                                    "The non-profit open-source project, protocol, and community that makes free, resilient internet access possible.",
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant,
                             )
@@ -191,52 +199,89 @@ internal fun SettingsSponsorsAndAboutContent(
                         }
                     }
 
-                    if (projectMeta.githubStars != null || projectMeta.latestRelease != null) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            projectMeta.githubStars?.let { stars ->
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = cs.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.4f)),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Star,
-                                            contentDescription = null,
-                                            tint = cs.primary,
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                        Text(
-                                            text = "GitHub: $stars",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = cs.onSurface,
-                                        )
-                                    }
-                                }
+                    if (projectMeta.description.isNotBlank()) {
+                        Text(
+                            text = projectMeta.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface.copy(alpha = 0.88f),
+                        )
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val tributePillTags = listOf(
+                            "libfptn C++ Core",
+                            "SNI / DPI Bypass",
+                            "Open Source",
+                        )
+                        tributePillTags.forEach { badge ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = cs.primaryContainer.copy(alpha = if (isDark) 0.34f else 0.52f),
+                                border = BorderStroke(0.8.dp, cs.primary.copy(alpha = 0.25f)),
+                            ) {
+                                Text(
+                                    text = badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurface,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
                             }
-                            projectMeta.latestRelease?.let { release ->
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = cs.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.4f)),
+                        }
+                        projectMeta.githubStars?.let { stars ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = cs.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.4f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
                                     Text(
-                                        text = stringResource(R.string.settings_sponsors_release, release),
+                                        text = "GitHub: $stars",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = cs.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        color = cs.onSurface,
                                     )
                                 }
                             }
                         }
+                        projectMeta.latestRelease?.let { release ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = cs.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.4f)),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_sponsors_release, release),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
                     }
+
+                    UnifiedActionButton(
+                        label = tr("Страница благодарности FPTN", "Open FPTN Tribute Showcase"),
+                        icon = Icons.Rounded.Favorite,
+                        style = UnifiedButtonStyle.PRIMARY,
+                        testTag = "sponsors_open_tribute_button",
+                        onClick = {
+                            hapticEngine.performConfirm(view)
+                            onOpenFptnTribute()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     if (officialSponsors.isNotEmpty()) {
                         Text(
@@ -408,72 +453,41 @@ internal fun SettingsSponsorsAndAboutContent(
                 }
             }
 
-            // Styled M3 Fork summary card
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = cs.surfaceContainer,
-                border = BorderStroke(
-                    1.dp,
-                    cs.outlineVariant.copy(alpha = 0.45f),
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        InteractiveExpressiveShape(
-                            petals = 6,
-                            waveDepth = 0.15f,
-                            color = cs.tertiaryContainer.copy(alpha = if (isDark) 0.65f else 0.85f),
-                            size = 48.dp,
-                            rotationDurationMs = 14_000,
-                            reverseDirection = true,
-                            hapticEngine = hapticEngine,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Code,
-                                contentDescription = null,
-                                tint = cs.onTertiaryContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Text(
-                            text = tr("Этот клиент (форк FPTN VPN)", "This Client (FPTN VPN Fork)"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = cs.onSurface,
-                        )
-                    }
-                    Text(
-                        text = tr(
-                            "Собран на оригинальном ядре libfptn: интерфейс Material 3, маршрутизация по серверам, раздача VPN Hotspot (по мотивам Mygod/VPNHotspot), Root-режим и Kill Switch. Инфраструктура и протокол принадлежат команде FPTN.",
-                            "Built on the official libfptn core: Material 3 UI, per-server routing, VPN Hotspot (inspired by Mygod/VPNHotspot), Root mode, and Kill Switch. Core protocol and servers belong to the FPTN team.",
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                    AboutLinkPill(
-                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                        label = "FPTN VPN GitHub",
-                        testTag = "sponsors_fork_github_button",
-                        onClick = {
-                            hapticEngine.performNavigationClick(view)
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(FptnConstants.FORK_GITHUB_URL)),
-                                )
-                            }
-                        },
+            // Standardized Open-Source Fork Credit Card (matches AdAway & VPN Hotspot cards)
+            val openExternalUrl: (String) -> Unit = { url ->
+                hapticEngine.performNavigationClick(view)
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
             }
+            OpenSourceCreditCard(
+                title = tr("Этот клиент (форк FPTN VPN)", "This Client (FPTN VPN Fork)"),
+                licenseBadge = "OPEN SOURCE • GPL-3.0 • libfptn",
+                description = tr(
+                    "Собран на оригинальном ядре libfptn: интерфейс Material 3, маршрутизация по серверам, раздача VPN Hotspot (Mygod/VPNHotspot), фильтрация AdAway, Root-режим и Kill Switch. Инфраструктура и протокол принадлежат команде FPTN.",
+                    "Built on the official libfptn core: Material 3 UI, per-server routing, VPN Hotspot (Mygod/VPNHotspot), AdAway filtering, Root mode, and Kill Switch. Core protocol and servers belong to the FPTN team.",
+                ),
+                primaryUrlLabel = "GitHub",
+                cardTestTag = "sponsors_fork_credit_card",
+                onPrimaryClick = { openExternalUrl(FptnConstants.FORK_GITHUB_URL) },
+                secondaryLinks = listOf(
+                    OpenSourceCreditLink(
+                        label = "FPTN VPN GitHub",
+                        url = FptnConstants.FORK_GITHUB_URL,
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        testTag = "sponsors_fork_github_button",
+                    ),
+                    OpenSourceCreditLink(
+                        label = "Original FPTN",
+                        url = FptnConstants.OFFICIAL_ANDROID_GITHUB_URL,
+                        icon = Icons.Rounded.Code,
+                        testTag = "sponsors_orig_github_link",
+                    ),
+                ),
+                onOpenUrl = openExternalUrl,
+            )
         }
     }
 }
